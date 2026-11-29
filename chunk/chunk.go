@@ -12,7 +12,7 @@ import (
 
 // Version is the version of the splitting. Any change to the chunks a text, bound, and count give
 // must change it, since docinfer reports it in its Profile through [Splitter.Settings]; the golden
-// corpus, testdata/chunks-v<Version>.json, is named for it and fails on such a change.
+// corpus, test/testdata/chunks-v<Version>.json, is named for it and fails on such a change.
 const Version = "2"
 
 // ErrRequest is the cause of a refused request: a Splitter's Bound or Runes below 1 or nil Count,

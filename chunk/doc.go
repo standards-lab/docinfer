@@ -48,9 +48,9 @@
 //
 // [Version] names the splitting, and [Splitter.Settings] reports it with the Bound, the Runes, and
 // the Model, the served model whose tokenizer Count measures by: the chunker's identity, which
-// docinfer reports in its Profile. A golden corpus of chunks, testdata/chunks-v<Version>.json, pins
-// it under a deterministic count, each case with its Bound and Runes, so a change to how texts are
-// cut must change it.
+// docinfer reports in its Profile. A golden corpus of chunks, test/testdata/chunks-v<Version>.json,
+// pins it under a deterministic count, each case with its Bound and Runes, so a change to how texts
+// are cut must change it.
 //
 // The package exports:
 //
