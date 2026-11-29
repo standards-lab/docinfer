@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run every provider's integration suite (today integration:postgres), continuing past a failure"
+rc=0
+mise -C "$MISE_PROJECT_ROOT" run integration:postgres || rc=1
+exit $rc

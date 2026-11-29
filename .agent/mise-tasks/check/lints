@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's lints step: shellcheck, the Python parse, lint-context, lint-references, and lint-secrets at the root"
+# Runs scripts/check/lints.sh, one step of the check.
+set -euo pipefail
+exec scripts/check/lints.sh "$@"
