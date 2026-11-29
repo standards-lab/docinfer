@@ -8,14 +8,16 @@ import (
 	"testing"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai/aitest"
 )
 
 var (
-	docxPart  = dispatch.Part{ID: "/", Name: "plan.docx", Size: 4096, SHA256: strings.Repeat("c", 64)}
-	pdfPart   = dispatch.Part{ID: "/", Name: "plan.pdf", Size: 8192, SHA256: strings.Repeat("d", 64)}
-	pdfStage  = dispatch.Identity{Name: "document", Version: "1", Config: "c1"}
+	docxPart = dispatch.Part{ID: "/", Name: "plan.docx", Size: 4096, SHA256: strings.Repeat("c", 64)}
+)
+
+var (
 	jpegPart  = dispatch.Part{ID: "/", Name: "harbor.jpg", Size: 2048, SHA256: strings.Repeat("e", 64)}
 	jpegStage = dispatch.Identity{Name: "picture", Version: "1", Config: "p0"}
 	pstPart   = dispatch.Part{ID: "/", Name: "mail.pst", Size: 65536, SHA256: strings.Repeat("f", 64)}
@@ -113,7 +115,7 @@ func withMeta(in docinfer.Input, meta map[string]string) docinfer.Input {
 
 func recordInput(t *testing.T, content *dispatch.MemoryContent, part dispatch.Part, stage dispatch.Identity, mediaType, record string) docinfer.Input {
 	t.Helper()
-	in := outputInput(t, content, part, dispatch.RecordOutput, record)
+	in := pipelinetest.OutputInput(t, content, part, dispatch.RecordOutput, record)
 	in.Event.Stage = stage
 	in.Event.Output.Name = "metadata"
 	in.Event.Output.MediaType = mediaType
@@ -121,14 +123,14 @@ func recordInput(t *testing.T, content *dispatch.MemoryContent, part dispatch.Pa
 }
 
 func TestRunRendersMetadataRecords(t *testing.T) {
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
-	cfg := extractConfig(t, e, nil)
-	p := newPipeline(t, cfg)
+	e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll})
+	cfg := pipelinetest.ExtractConfig(t, e, nil)
+	p := pipelinetest.NewPipeline(t, cfg)
 	content := dispatch.NewMemoryContent()
 	inputs := []docinfer.Input{
-		recordInput(t, content, docxPart, textStage, dispatch.MediaOfficeMetadata, officeRec),
-		recordInput(t, content, pdfPart, pdfStage, dispatch.MediaPDFMetadata, pdfRec),
-		recordInput(t, content, audioPart, audioStage, dispatch.MediaMediaMetadata, mediaRec),
+		recordInput(t, content, docxPart, pipelinetest.TextStage, dispatch.MediaOfficeMetadata, officeRec),
+		recordInput(t, content, pipelinetest.PDFPart, pipelinetest.PDFStage, dispatch.MediaPDFMetadata, pdfRec),
+		recordInput(t, content, pipelinetest.AudioPart, pipelinetest.AudioStage, dispatch.MediaMediaMetadata, mediaRec),
 		recordInput(t, content, jpegPart, jpegStage, dispatch.MediaPictureMetadata, pictureRec),
 		withMeta(recordInput(t, content, pstPart, pstStage, dispatch.MediaMail, messageRec),
 			map[string]string{dispatch.MetaSubject: "Budget review", dispatch.MetaID: "2097188", dispatch.MetaFolder: "Inbox",
@@ -138,7 +140,7 @@ func TestRunRendersMetadataRecords(t *testing.T) {
 		withMeta(recordInput(t, content, onePart, oneStage, dispatch.MediaOneNote, pageRec),
 			map[string]string{dispatch.MetaTitle: "Harbor notes", dispatch.MetaID: "6f1c2d3e-0000-4000-8000-000000000001",
 				dispatch.MetaSection: "6f1c2d3e-0000-4000-8000-000000000002"}),
-		recordInput(t, content, childPart, textStage, dispatch.MediaForm, `{"fields":[]}`),
+		recordInput(t, content, pipelinetest.ChildPart, pipelinetest.TextStage, dispatch.MediaForm, `{"fields":[]}`),
 		withMeta(recordInput(t, content, pstPart, pstStage, dispatch.MediaMail, `{"schema":"2","format":"pst","encoding":"unicode","display_name":"Ann's mail"}`),
 			map[string]string{dispatch.MetaFormat: "pst"}),
 		withMeta(recordInput(t, content, pstPart, pstStage, dispatch.MediaMail, `{"id":32802,"path":["Inbox"],"container_class":"IPF.Note"}`),
@@ -158,20 +160,20 @@ func TestRunRendersMetadataRecords(t *testing.T) {
 			map[string]string{dispatch.MetaID: "6f1c2d3e-0000-4000-8000-000000000002", dispatch.MetaPath: "Trips/Harbor"}),
 	}
 
-	o := collect(t, p.Run(t.Context(), content, seq(inputs...), extracting(false)))
-	if o.err != nil {
-		t.Fatalf("Run: %v", o.err)
+	o := pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(inputs...), pipelinetest.Extracting(false)))
+	if o.Err != nil {
+		t.Fatalf("Run: %v", o.Err)
 	}
-	got := o.chunks()
+	got := o.Chunks()
 	var all int
 	for _, w := range []struct {
 		text  string
 		in    docinfer.Input
 		stage dispatch.Identity
 	}{
-		{officeText, inputs[0], textStage},
-		{pdfText, inputs[1], pdfStage},
-		{mediaText, inputs[2], audioStage},
+		{officeText, inputs[0], pipelinetest.TextStage},
+		{pdfText, inputs[1], pipelinetest.PDFStage},
+		{mediaText, inputs[2], pipelinetest.AudioStage},
 		{pictureText, inputs[3], jpegStage},
 		{messageText, inputs[4], pstStage},
 		{deliveredText, inputs[5], pstStage},
@@ -183,14 +185,14 @@ func TestRunRendersMetadataRecords(t *testing.T) {
 		}
 		var texts []string
 		for _, g := range got {
-			if g.source.Output == nil || g.source.Output.SHA256 != w.in.Event.Output.SHA256 {
+			if g.Source.Output == nil || g.Source.Output.SHA256 != w.in.Event.Output.SHA256 {
 				continue
 			}
-			texts = append(texts, g.chunk.Text)
-			if g.source.Kind != "metadata" || g.source.SHA256 != sha(w.text) || !reflect.DeepEqual(*g.source.Output, *w.in.Event.Output) ||
-				g.source.Stage == nil || *g.source.Stage != w.stage || g.part.ID != w.in.Event.Part.ID || g.part.Name != w.in.Event.Part.Name {
+			texts = append(texts, g.Chunk.Text)
+			if g.Source.Kind != "metadata" || g.Source.SHA256 != pipelinetest.SHA(w.text) || !reflect.DeepEqual(*g.Source.Output, *w.in.Event.Output) ||
+				g.Source.Stage == nil || *g.Source.Stage != w.stage || g.Part.ID != w.in.Event.Part.ID || g.Part.Name != w.in.Event.Part.Name {
 				t.Errorf("chunk %q: source %+v of part %+v, want kind metadata, the rendered text's SHA-256, the record output, and its part",
-					g.chunk.Text, g.source, g.part)
+					g.Chunk.Text, g.Source, g.Part)
 			}
 		}
 		var want []string
@@ -207,30 +209,30 @@ func TestRunRendersMetadataRecords(t *testing.T) {
 	if len(got) != all {
 		t.Errorf("Run yielded %d chunks, want the records' %d", len(got), all)
 	}
-	for _, b := range o.batches {
+	for _, b := range o.Batches {
 		checkBatch(t, b)
 	}
-	if n := chatRequests(e); n != 0 {
+	if n := pipelinetest.ChatRequests(e); n != 0 {
 		t.Errorf("%d extraction requests, want none for metadata records", n)
 	}
-	if o.counts == nil || o.counts.Metadata != 7 || o.counts.Texts != 0 || o.counts.Embedded != all ||
-		o.counts.Extraction == nil || *o.counts.Extraction != (docinfer.ExtractionCounts{}) {
-		t.Errorf("counts %+v, want seven metadata texts, their chunks embedded, and nothing extracted", o.counts)
+	if o.Counts == nil || o.Counts.Metadata != 7 || o.Counts.Texts != 0 || o.Counts.Embedded != all ||
+		o.Counts.Extraction == nil || *o.Counts.Extraction != (docinfer.ExtractionCounts{}) {
+		t.Errorf("counts %+v, want seven metadata texts, their chunks embedded, and nothing extracted", o.Counts)
 	}
-	if len(o.settled) != len(inputs) {
-		t.Errorf("settled %v, want every input", o.settled)
+	if len(o.Settled) != len(inputs) {
+		t.Errorf("settled %v, want every input", o.Settled)
 	}
 }
 
 func TestRunMetadataRecordWithNoLines(t *testing.T) {
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
+	e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll})
 	content := dispatch.NewMemoryContent()
 	inputs := []docinfer.Input{
-		recordInput(t, content, docxPart, textStage, dispatch.MediaOfficeMetadata,
+		recordInput(t, content, docxPart, pipelinetest.TextStage, dispatch.MediaOfficeMetadata,
 			`{"extended":{"Application":"Microsoft Office Word","Pages":3},"custom":{}}`),
-		recordInput(t, content, pdfPart, pdfStage, dispatch.MediaPDFMetadata,
+		recordInput(t, content, pipelinetest.PDFPart, pipelinetest.PDFStage, dispatch.MediaPDFMetadata,
 			`{"version":"1.4","info":{"creator":"Writer","producer":"LibreOffice"},"xmp":{"creator_tool":"Writer","packet":"<x/>"}}`),
-		recordInput(t, content, audioPart, audioStage, dispatch.MediaMediaMetadata,
+		recordInput(t, content, pipelinetest.AudioPart, pipelinetest.AudioStage, dispatch.MediaMediaMetadata,
 			`{"format":"flac","bit_rate":900000,"streams":[{"index":0,"type":"audio","codec":"flac","sample_rate":48000,"channels":2}]}`),
 		recordInput(t, content, jpegPart, jpegStage, dispatch.MediaPictureMetadata,
 			`{"orientation":1,"width":640,"height":480,"exif":{"Software":"Firmware 1.8"}}`),
@@ -241,21 +243,21 @@ func TestRunMetadataRecordWithNoLines(t *testing.T) {
 			`{"id":"6f1c2d3e-0000-4000-8000-000000000009","level":1,"markdown":"Ink."}`),
 			map[string]string{dispatch.MetaTitle: "", dispatch.MetaID: "6f1c2d3e-0000-4000-8000-000000000009"}),
 	}
-	o := collect(t, newPipeline(t, runConfig(t, e, nil)).Run(t.Context(), content, seq(inputs...), docinfer.Options{}))
-	if o.err != nil {
-		t.Fatalf("Run: %v", o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, pipelinetest.RunConfig(t, e, nil)).Run(t.Context(), content, pipelinetest.Seq(inputs...), docinfer.Options{}))
+	if o.Err != nil {
+		t.Fatalf("Run: %v", o.Err)
 	}
-	if len(o.batches) != 0 || len(e.Requests()) != 0 {
-		t.Errorf("%d batches and %d requests, want none", len(o.batches), len(e.Requests()))
+	if len(o.Batches) != 0 || len(e.Requests()) != 0 {
+		t.Errorf("%d batches and %d requests, want none", len(o.Batches), len(e.Requests()))
 	}
-	if !slices.Equal(slices.Sorted(slices.Values(o.settled)), []int{0, 1, 2, 3, 4, 5}) {
-		t.Errorf("settled %v, want every record", o.settled)
+	if !slices.Equal(slices.Sorted(slices.Values(o.Settled)), []int{0, 1, 2, 3, 4, 5}) {
+		t.Errorf("settled %v, want every record", o.Settled)
 	}
-	checkCounts(t, o, docinfer.Counts{})
+	pipelinetest.CheckCounts(t, o, docinfer.Counts{})
 }
 
 func TestRunMetadataRecordUndecodable(t *testing.T) {
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
+	e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll})
 	for _, r := range []struct {
 		mediaType string
 		meta      map[string]string
@@ -269,14 +271,14 @@ func TestRunMetadataRecordUndecodable(t *testing.T) {
 	} {
 		t.Run(r.mediaType, func(t *testing.T) {
 			content := dispatch.NewMemoryContent()
-			in := withMeta(recordInput(t, content, childPart, textStage, r.mediaType, `{"core":`), r.meta)
-			o := collect(t, newPipeline(t, runConfig(t, e, nil)).Run(t.Context(), content, seq(in), docinfer.Options{Final: true}))
-			if o.err == nil || !docinfer.Permanent(o.err) {
-				t.Fatalf("Run: %v, want a permanent error", o.err)
+			in := withMeta(recordInput(t, content, pipelinetest.ChildPart, pipelinetest.TextStage, r.mediaType, `{"core":`), r.meta)
+			o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, pipelinetest.RunConfig(t, e, nil)).Run(t.Context(), content, pipelinetest.Seq(in), docinfer.Options{Final: true}))
+			if o.Err == nil || !docinfer.Permanent(o.Err) {
+				t.Fatalf("Run: %v, want a permanent error", o.Err)
 			}
-			if msg := o.err.Error(); !strings.Contains(msg, in.Event.Output.SHA256) || !strings.Contains(msg, childPart.ID) ||
+			if msg := o.Err.Error(); !strings.Contains(msg, in.Event.Output.SHA256) || !strings.Contains(msg, pipelinetest.ChildPart.ID) ||
 				!strings.Contains(msg, "unexpected end of JSON input") {
-				t.Errorf("Run: %v, want the record's SHA-256, its part, and the cause", o.err)
+				t.Errorf("Run: %v, want the record's SHA-256, its part, and the cause", o.Err)
 			}
 		})
 	}
@@ -286,10 +288,10 @@ func TestRunMetadataRecordUndecodable(t *testing.T) {
 }
 
 func TestRunMetadataRecordMissing(t *testing.T) {
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
-	in := recordInput(t, nil, docxPart, textStage, dispatch.MediaOfficeMetadata, officeRec)
-	o := collect(t, newPipeline(t, runConfig(t, e, nil)).Run(t.Context(), dispatch.NewMemoryContent(), seq(in), docinfer.Options{}))
-	if m, ok := errors.AsType[*docinfer.MissingError](o.err); !ok || docinfer.Permanent(o.err) || m.Event.Output.SHA256 != in.Event.Output.SHA256 {
-		t.Errorf("Run: %v, want a *MissingError of the record, not permanent", o.err)
+	e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll})
+	in := recordInput(t, nil, docxPart, pipelinetest.TextStage, dispatch.MediaOfficeMetadata, officeRec)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, pipelinetest.RunConfig(t, e, nil)).Run(t.Context(), dispatch.NewMemoryContent(), pipelinetest.Seq(in), docinfer.Options{}))
+	if m, ok := errors.AsType[*docinfer.MissingError](o.Err); !ok || docinfer.Permanent(o.Err) || m.Event.Output.SHA256 != in.Event.Output.SHA256 {
+		t.Errorf("Run: %v, want a *MissingError of the record, not permanent", o.Err)
 	}
 }

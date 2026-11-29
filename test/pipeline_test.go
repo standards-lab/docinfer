@@ -3,39 +3,20 @@ package docinfer_test
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/chunk"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docinfer/join"
 	"github.com/standards-lab/go-ai"
-	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-ai/protocol"
 )
 
-func newClient(t *testing.T, baseURL string, mode ai.TranscriptionMode) *ai.Client {
-	t.Helper()
-	c, err := ai.New(baseURL, http.DefaultClient, completions.New(completions.Options{}), ai.Options{TranscriptionMode: mode})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
-func newBounds(t *testing.T, vision, transcription, extraction, embeddings int) *docinfer.Bounds {
-	t.Helper()
-	b, err := docinfer.NewBounds(vision, transcription, extraction, embeddings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 func validConfig(t *testing.T) docinfer.Config {
 	t.Helper()
-	c := newClient(t, "http://localhost/v1", ai.TranscribeRoute)
+	c := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeRoute)
 	return docinfer.Config{
 		Vision: &docinfer.Vision{
 			Client: c, Model: "vision", Served: "org/vision-1", Prompt: "Describe the image.", MaxTokens: 2,
@@ -47,10 +28,10 @@ func validConfig(t *testing.T) docinfer.Config {
 			WindowRunes: 2,
 		},
 		Embeddings: docinfer.Embeddings{Client: c, Model: "embedding", Served: "org/embedding-1"},
-		Chunker:    chunk.Splitter{Bound: 2, Runes: 2, Count: runes, Model: "org/embedding-1"},
+		Chunker:    chunk.Splitter{Bound: 2, Runes: 2, Count: pipelinetest.Runes, Model: "org/embedding-1"},
 		Dimensions: 2,
 		Cache:      docinfer.NewMemoryCache(),
-		Bounds:     newBounds(t, 1, 1, 1, 1),
+		Bounds:     pipelinetest.NewBounds(t, 1, 1, 1, 1),
 		Pending:    2,
 		EmbedBatch: 2,
 		BatchBytes: 2,

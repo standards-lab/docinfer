@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
@@ -47,7 +48,7 @@ func (r *embedRequests) route(ctx context.Context, req aitest.EmbeddingRequest) 
 	r.mu.Lock()
 	r.seen = append(r.seen, req)
 	r.mu.Unlock()
-	return embedAll(ctx, req)
+	return pipelinetest.EmbedAll(ctx, req)
 }
 
 func (r *embedRequests) all() []aitest.EmbeddingRequest {
@@ -76,17 +77,17 @@ func TestRunSendsDocuments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var r embedRequests
 			e := aitest.Serve(t, aitest.Routes{Embeddings: r.route})
-			cfg := runConfig(t, e, func(c *docinfer.Config) {
+			cfg := pipelinetest.RunConfig(t, e, func(c *docinfer.Config) {
 				c.Embeddings.Client = profiledClient(t, e.URL(), tc.profile)
 			})
-			p := newPipeline(t, cfg)
+			p := pipelinetest.NewPipeline(t, cfg)
 			content := dispatch.NewMemoryContent()
-			o := collect(t, p.Run(t.Context(), content,
-				seq(outputInput(t, content, childPart, dispatch.TextOutput, plainText)), docinfer.Options{}))
-			if o.err != nil {
-				t.Fatalf("Run: %v", o.err)
+			o := pipelinetest.Collect(t, p.Run(t.Context(), content,
+				pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText)), docinfer.Options{}))
+			if o.Err != nil {
+				t.Fatalf("Run: %v", o.Err)
 			}
-			chunks := o.chunks()
+			chunks := o.Chunks()
 			if len(chunks) == 0 {
 				t.Fatal("Run yielded no chunks")
 			}
@@ -103,11 +104,11 @@ func TestRunSendsDocuments(t *testing.T) {
 				}
 			}
 			for _, c := range chunks {
-				if !sent[tc.prefix+c.chunk.Text] {
-					t.Errorf("chunk %q wasn't sent as %q", c.chunk.Text, tc.prefix+c.chunk.Text)
+				if !sent[tc.prefix+c.Chunk.Text] {
+					t.Errorf("chunk %q wasn't sent as %q", c.Chunk.Text, tc.prefix+c.Chunk.Text)
 				}
-				if strings.HasPrefix(c.chunk.Text, "passage: ") {
-					t.Errorf("chunk %q carries the prefix, which only the request should", c.chunk.Text)
+				if strings.HasPrefix(c.Chunk.Text, "passage: ") {
+					t.Errorf("chunk %q carries the prefix, which only the request should", c.Chunk.Text)
 				}
 			}
 		})
@@ -120,15 +121,15 @@ func TestRunReembedsOnTheDocumentConventionAlone(t *testing.T) {
 		t.Helper()
 		var r embedRequests
 		e := aitest.Serve(t, aitest.Routes{Embeddings: r.route})
-		cfg := runConfig(t, e, func(c *docinfer.Config) {
+		cfg := pipelinetest.RunConfig(t, e, func(c *docinfer.Config) {
 			c.Embeddings.Client = profiledClient(t, e.URL(), profile)
 			c.Cache = cache
 		})
 		content := dispatch.NewMemoryContent()
-		o := collect(t, newPipeline(t, cfg).Run(t.Context(), content,
-			seq(outputInput(t, content, childPart, dispatch.TextOutput, plainText)), docinfer.Options{}))
-		if o.err != nil {
-			t.Fatalf("Run: %v", o.err)
+		o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content,
+			pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText)), docinfer.Options{}))
+		if o.Err != nil {
+			t.Fatalf("Run: %v", o.Err)
 		}
 		return len(r.all())
 	}
@@ -166,7 +167,7 @@ func TestEmbeddingsIdentityKeysTheDocumentConvention(t *testing.T) {
 		t.Errorf("with a document native, settings %s, want %s", spaced.Settings, want)
 	}
 
-	content := sha("a chunk's text")
+	content := pipelinetest.SHA("a chunk's text")
 	keys := map[string]string{
 		"no profile":        docinfer.Key(bare, content),
 		"passage: ":         docinfer.Key(prefixed, content),

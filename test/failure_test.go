@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/docproc/dispatch/dispatchtest"
 	"github.com/standards-lab/docproc/route"
@@ -26,14 +27,14 @@ const (
 	twoChunks    = refusedChunk + "\n\nThis chunk is embedded."
 )
 
-func runTwoChunks(t *testing.T, e *aitest.Endpoint, opts docinfer.Options) (outcome, docinfer.Cache) {
+func runTwoChunks(t *testing.T, e *aitest.Endpoint, opts docinfer.Options) (pipelinetest.Outcome, docinfer.Cache) {
 	t.Helper()
-	cfg := runConfig(t, e, nil)
+	cfg := pipelinetest.RunConfig(t, e, nil)
 	if pieces, _ := cfg.Chunker.Split(t.Context(), twoChunks); len(pieces) != 2 || pieces[0].Text != refusedChunk {
 		t.Fatalf("the fixture cuts into %d chunks, want 2, the first %q", len(pieces), refusedChunk)
 	}
 	content := dispatch.NewMemoryContent()
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content, seq(outputInput(t, content, childPart, dispatch.TextOutput, twoChunks)), opts))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content, pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, twoChunks)), opts))
 	return o, cfg.Cache
 }
 
@@ -44,33 +45,33 @@ func TestRunEmbeddingRefused(t *testing.T) {
 				if len(req.Input) > 1 || req.Input[0] == refusedChunk {
 					return aitest.ErrorReply{Status: status, Message: "content refused"}
 				}
-				return embedAll(ctx, req)
+				return pipelinetest.EmbedAll(ctx, req)
 			}})
 			o, cache := runTwoChunks(t, e, docinfer.Options{})
-			if o.err != nil {
-				t.Fatalf("Run: %v", o.err)
+			if o.Err != nil {
+				t.Fatalf("Run: %v", o.Err)
 			}
 			if n := len(e.Requests()); n != 3 {
 				t.Errorf("%d requests, want the call and then each text alone, 3", n)
 			}
 			wantError := (&ai.APIError{Status: status, Message: "content refused"}).Error()
-			for _, c := range o.chunks() {
-				h := held(t, cache, c.chunk.Digest)
-				switch c.chunk.Text {
+			for _, c := range o.Chunks() {
+				h := held(t, cache, c.Chunk.Digest)
+				switch c.Chunk.Text {
 				case refusedChunk:
-					if c.chunk.Error != wantError || c.chunk.Vector != "" {
-						t.Errorf("the refused chunk: error %q, vector %q; want error %q", c.chunk.Error, c.chunk.Vector, wantError)
+					if c.Chunk.Error != wantError || c.Chunk.Vector != "" {
+						t.Errorf("the refused chunk: error %q, vector %q; want error %q", c.Chunk.Error, c.Chunk.Vector, wantError)
 					}
 					if h == nil || h.Refused != wantError || h.Vector != "" {
 						t.Errorf("the refused chunk is held as %+v, want its refusal", h)
 					}
 				default:
-					if c.chunk.Vector == "" || h == nil || h.Vector != c.chunk.Vector {
-						t.Errorf("the other chunk: vector %q, held %+v", c.chunk.Vector, h)
+					if c.Chunk.Vector == "" || h == nil || h.Vector != c.Chunk.Vector {
+						t.Errorf("the other chunk: vector %q, held %+v", c.Chunk.Vector, h)
 					}
 				}
 			}
-			checkCounts(t, o, docinfer.Counts{
+			pipelinetest.CheckCounts(t, o, docinfer.Counts{
 				Texts: 1, Embedded: 1, Rejected: 1, Requests: 3,
 				Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}},
 			})
@@ -83,29 +84,29 @@ func TestRunHeldRefusal(t *testing.T) {
 		if slices.Contains(req.Input, refusedChunk) {
 			return aitest.ErrorReply{Status: 422, Message: "content refused"}
 		}
-		return embedAll(ctx, req)
+		return pipelinetest.EmbedAll(ctx, req)
 	}})
-	cfg := runConfig(t, e, nil)
-	p := newPipeline(t, cfg)
+	cfg := pipelinetest.RunConfig(t, e, nil)
+	p := pipelinetest.NewPipeline(t, cfg)
 	content := dispatch.NewMemoryContent()
-	in := outputInput(t, content, childPart, dispatch.TextOutput, twoChunks)
-	if o := collect(t, p.Run(t.Context(), content, seq(in), docinfer.Options{})); o.err != nil {
-		t.Fatal(o.err)
+	in := pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, twoChunks)
+	if o := pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(in), docinfer.Options{})); o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	requests := len(e.Requests())
-	o := collect(t, p.Run(t.Context(), content, seq(in), docinfer.Options{}))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(in), docinfer.Options{}))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if n := len(e.Requests()); n != requests {
 		t.Errorf("the second run sent %d requests, want none", n-requests)
 	}
-	for _, c := range o.chunks() {
-		if c.chunk.Text == refusedChunk && !strings.Contains(c.chunk.Error, "content refused") {
-			t.Errorf("the held refusal read back as error %q", c.chunk.Error)
+	for _, c := range o.Chunks() {
+		if c.Chunk.Text == refusedChunk && !strings.Contains(c.Chunk.Error, "content refused") {
+			t.Errorf("the held refusal read back as error %q", c.Chunk.Error)
 		}
 	}
-	checkCounts(t, o, docinfer.Counts{Texts: 1, Embedded: 1, Rejected: 1, Held: 2})
+	pipelinetest.CheckCounts(t, o, docinfer.Counts{Texts: 1, Embedded: 1, Rejected: 1, Held: 2})
 }
 
 func TestRunEmbeddingPermanent(t *testing.T) {
@@ -116,12 +117,12 @@ func TestRunEmbeddingPermanent(t *testing.T) {
 					return aitest.ErrorReply{Status: status, Message: "no"}
 				}})
 				o, cache := runTwoChunks(t, e, docinfer.Options{Final: final})
-				apiErr, ok := errors.AsType[*ai.APIError](o.err)
+				apiErr, ok := errors.AsType[*ai.APIError](o.Err)
 				if !ok || apiErr.Status != status {
-					t.Fatalf("Run: %v, want the %d *ai.APIError", o.err, status)
+					t.Fatalf("Run: %v, want the %d *ai.APIError", o.Err, status)
 				}
-				if !docinfer.Permanent(o.err) {
-					t.Errorf("Permanent(%v) is false", o.err)
+				if !docinfer.Permanent(o.Err) {
+					t.Errorf("Permanent(%v) is false", o.Err)
 				}
 				stopped(t, o, e, cache)
 			})
@@ -137,15 +138,15 @@ func TestRunEmbeddingTransient(t *testing.T) {
 					return aitest.ErrorReply{Status: status, Message: "later", RetryAfter: "7"}
 				}})
 				o, cache := runTwoChunks(t, e, docinfer.Options{Final: final})
-				apiErr, ok := errors.AsType[*ai.APIError](o.err)
+				apiErr, ok := errors.AsType[*ai.APIError](o.Err)
 				if !ok || apiErr.Status != status {
-					t.Fatalf("Run: %v, want the %d *ai.APIError", o.err, status)
+					t.Fatalf("Run: %v, want the %d *ai.APIError", o.Err, status)
 				}
 				if apiErr.RetryAfter != 7*time.Second {
 					t.Errorf("RetryAfter %v, want 7s", apiErr.RetryAfter)
 				}
-				if docinfer.Permanent(o.err) {
-					t.Errorf("Permanent(%v) is true", o.err)
+				if docinfer.Permanent(o.Err) {
+					t.Errorf("Permanent(%v) is true", o.Err)
 				}
 				stopped(t, o, e, cache)
 			})
@@ -164,18 +165,18 @@ func TestRunEmbeddingTransportFailure(t *testing.T) {
 	}
 	for _, final := range []bool{false, true} {
 		t.Run(fmt.Sprintf("final=%t", final), func(t *testing.T) {
-			cfg := runConfig(t, aitest.Serve(t, aitest.Routes{}), func(c *docinfer.Config) {
-				c.Embeddings.Client = newClient(t, closed, ai.TranscribeRoute)
+			cfg := pipelinetest.RunConfig(t, aitest.Serve(t, aitest.Routes{}), func(c *docinfer.Config) {
+				c.Embeddings.Client = pipelinetest.NewClient(t, closed, ai.TranscribeRoute)
 			})
 			content := dispatch.NewMemoryContent()
-			o := collect(t, newPipeline(t, cfg).Run(t.Context(), content, seq(outputInput(t, content, childPart, dispatch.TextOutput, twoChunks)), docinfer.Options{Final: final}))
-			if _, ok := errors.AsType[*url.Error](o.err); !ok {
-				t.Fatalf("Run against a closed port: %v, want a *url.Error", o.err)
+			o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content, pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, twoChunks)), docinfer.Options{Final: final}))
+			if _, ok := errors.AsType[*url.Error](o.Err); !ok {
+				t.Fatalf("Run against a closed port: %v, want a *url.Error", o.Err)
 			}
-			if docinfer.Permanent(o.err) {
-				t.Errorf("Permanent(%v) is true", o.err)
+			if docinfer.Permanent(o.Err) {
+				t.Errorf("Permanent(%v) is true", o.Err)
 			}
-			if o.counts != nil || len(o.batches) > 0 {
+			if o.Counts != nil || len(o.Batches) > 0 {
 				t.Error("a stopped run yielded batches or counts")
 			}
 		})
@@ -193,39 +194,39 @@ func TestRunEmbeddingFailed(t *testing.T) {
 			e := aitest.Serve(t, aitest.Routes{Embeddings: func(context.Context, aitest.EmbeddingRequest) aitest.Reply { return reply }})
 
 			o, cache := runTwoChunks(t, e, docinfer.Options{})
-			if o.err == nil || docinfer.Permanent(o.err) {
-				t.Fatalf("Run: %v, want an error not permanent", o.err)
+			if o.Err == nil || docinfer.Permanent(o.Err) {
+				t.Fatalf("Run: %v, want an error not permanent", o.Err)
 			}
 			stopped(t, o, e, cache)
 
 			o, cache = runTwoChunks(t, e, docinfer.Options{Final: true})
-			if o.err != nil {
-				t.Fatalf("the final Run: %v, want the job to go on", o.err)
+			if o.Err != nil {
+				t.Fatalf("the final Run: %v, want the job to go on", o.Err)
 			}
-			chunks := o.chunks()
+			chunks := o.Chunks()
 			for _, c := range chunks {
-				if c.chunk.Error == "" || c.chunk.Vector != "" {
-					t.Errorf("chunk %q: error %q, vector %q; want it recorded failed", c.chunk.Text, c.chunk.Error, c.chunk.Vector)
+				if c.Chunk.Error == "" || c.Chunk.Vector != "" {
+					t.Errorf("chunk %q: error %q, vector %q; want it recorded failed", c.Chunk.Text, c.Chunk.Error, c.Chunk.Vector)
 				}
-				if h := held(t, cache, c.chunk.Digest); h != nil {
-					t.Errorf("chunk %q failed and was held: %+v", c.chunk.Text, h)
+				if h := held(t, cache, c.Chunk.Digest); h != nil {
+					t.Errorf("chunk %q failed and was held: %+v", c.Chunk.Text, h)
 				}
 			}
-			checkCounts(t, o, docinfer.Counts{Texts: 1, Rejected: 2, Requests: 1})
+			pipelinetest.CheckCounts(t, o, docinfer.Counts{Texts: 1, Rejected: 2, Requests: 1})
 		})
 	}
 }
 
-func stopped(t *testing.T, o outcome, e *aitest.Endpoint, cache docinfer.Cache) {
+func stopped(t *testing.T, o pipelinetest.Outcome, e *aitest.Endpoint, cache docinfer.Cache) {
 	t.Helper()
-	if o.counts != nil || len(o.batches) > 0 {
+	if o.Counts != nil || len(o.Batches) > 0 {
 		t.Error("a stopped run yielded batches or counts")
 	}
 	if n := len(e.Requests()); n != 1 {
 		t.Errorf("%d requests, want the one call, unsplit", n)
 	}
 	for _, text := range []string{refusedChunk, "This chunk is embedded."} {
-		if h := held(t, cache, sha(text)); h != nil {
+		if h := held(t, cache, pipelinetest.SHA(text)); h != nil {
 			t.Errorf("chunk %q held as %+v by a stopped run", text, h)
 		}
 	}

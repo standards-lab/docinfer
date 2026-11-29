@@ -7,13 +7,14 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/chunk"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 )
 
 func TestIdentity(t *testing.T) {
-	route := newClient(t, "http://localhost/v1", ai.TranscribeRoute)
-	chat := newClient(t, "http://localhost/v1", ai.TranscribeChat)
+	route := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeRoute)
+	chat := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeChat)
 	schema := jsontext.Value(`{"type":"object"}`)
 	cases := []struct {
 		name string
@@ -84,8 +85,8 @@ func TestIdentity(t *testing.T) {
 				docinfer.Extract{Name: "invoice", Prompt: "Extract the invoice.", Schema: schema}),
 			docinfer.Identity{
 				Capability: docinfer.CapabilityExtraction, Model: "x",
-				Settings: `{"request":"2","name":"invoice","prompt_sha256":"` + sha("Extract the invoice.") +
-					`","schema_sha256":"` + sha(string(schema)) + `","max_tokens":9,"effort":"medium"}`,
+				Settings: `{"request":"2","name":"invoice","prompt_sha256":"` + pipelinetest.SHA("Extract the invoice.") +
+					`","schema_sha256":"` + pipelinetest.SHA(string(schema)) + `","max_tokens":9,"effort":"medium"}`,
 			},
 		},
 		{
@@ -102,7 +103,7 @@ func TestIdentity(t *testing.T) {
 }
 
 func TestIdentityNamesTheServedModel(t *testing.T) {
-	route := newClient(t, "http://localhost/v1", ai.TranscribeRoute)
+	route := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeRoute)
 	extract := docinfer.Extract{Name: "invoice", Prompt: "prompt", Schema: jsontext.Value(`{"type":"object"}`)}
 	identities := map[docinfer.Capability]func(model, served string) docinfer.Identity{
 		docinfer.CapabilityVision: func(model, served string) docinfer.Identity {
@@ -118,7 +119,7 @@ func TestIdentityNamesTheServedModel(t *testing.T) {
 			return docinfer.Embeddings{Client: route, Model: model, Served: served}.Identity()
 		},
 	}
-	content := sha("content")
+	content := pipelinetest.SHA("content")
 	for capability, identity := range identities {
 		key := docinfer.Key(identity("alias", "org/model-1"), content)
 		if docinfer.Key(identity("alias", "org/model-2"), content) == key {
@@ -131,7 +132,7 @@ func TestIdentityNamesTheServedModel(t *testing.T) {
 }
 
 func TestGoldenKeysAreIdentities(t *testing.T) {
-	route := newClient(t, "http://localhost/v1", ai.TranscribeRoute)
+	route := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeRoute)
 	vision := docinfer.Vision{
 		Client: route, Model: "vision", Served: "gpt-4.1-mini", Prompt: "Describe the image.", MaxTokens: 1024,
 		Reasoning: protocol.ReasoningEffortLow,
@@ -148,7 +149,7 @@ func TestGoldenKeysAreIdentities(t *testing.T) {
 		vision.Identity(),
 		docinfer.Transcription{Client: route, Model: "audio", Served: "whisper-1", Language: "en"}.Identity(),
 		docinfer.Transcription{
-			Client: newClient(t, "http://localhost/v1", ai.TranscribeChat), Model: "audio", Served: "google/gemma-4-E4B-it",
+			Client: pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeChat), Model: "audio", Served: "google/gemma-4-E4B-it",
 			MaxTokens: 512, Native: jsontext.Value(`{"temperature": 0}`),
 		}.Identity(),
 		extraction.Identity(extract),
@@ -162,7 +163,7 @@ func TestGoldenKeysAreIdentities(t *testing.T) {
 		chunkIdentity(chunk.Splitter{Bound: 480, Runes: 8183, Model: "intfloat/multilingual-e5-large"}),
 	}
 	for i, id := range ids {
-		if !slices.ContainsFunc(goldenKeys, func(g goldenKey) bool { return g.Identity == id }) {
+		if !slices.ContainsFunc(pipelinetest.GoldenKeys, func(g pipelinetest.GoldenKey) bool { return g.Identity == id }) {
 			t.Errorf("identity %d, %+v, has no golden key", i, id)
 		}
 	}

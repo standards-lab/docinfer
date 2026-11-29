@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
@@ -41,7 +42,7 @@ var (
 
 func frameInput(t *testing.T, content *dispatch.MemoryContent, s shot, index int) docinfer.Input {
 	t.Helper()
-	if err := content.Put(t.Context(), sha(s.image), strings.NewReader(s.image)); err != nil {
+	if err := content.Put(t.Context(), pipelinetest.SHA(s.image), strings.NewReader(s.image)); err != nil {
 		t.Fatal(err)
 	}
 	meta := map[string]string{dispatch.MetaFrame: strconv.Itoa(index), dispatch.MetaReason: "scene"}
@@ -51,13 +52,13 @@ func frameInput(t *testing.T, content *dispatch.MemoryContent, s shot, index int
 	return docinfer.Input{Event: dispatch.Event{
 		Part:   videoPart,
 		Stage:  videoStage,
-		Output: &dispatch.Output{Kind: dispatch.ImageOutput, Name: "frame", MediaType: imageType, Meta: meta, SHA256: sha(s.image)},
+		Output: &dispatch.Output{Kind: dispatch.ImageOutput, Name: "frame", MediaType: pipelinetest.ImageType, Meta: meta, SHA256: pipelinetest.SHA(s.image)},
 	}}
 }
 
-func videoWindowInput(t *testing.T, content *dispatch.MemoryContent, w win, start, end string) docinfer.Input {
+func videoWindowInput(t *testing.T, content *dispatch.MemoryContent, w pipelinetest.Win, start, end string) docinfer.Input {
 	t.Helper()
-	in := windowInput(t, content, w)
+	in := pipelinetest.WindowInput(t, content, w)
 	in.Event.Part, in.Event.Stage = videoPart, videoStage
 	in.Event.Output.Meta[dispatch.MetaStart] = start
 	in.Event.Output.Meta[dispatch.MetaEnd] = end
@@ -95,13 +96,13 @@ func (s *timelineServer) serve(t *testing.T) *aitest.Endpoint {
 			if s.extract != nil {
 				return s.extract(text)
 			}
-			checkExtractRequest(t, req, text)
+			pipelinetest.CheckExtractRequest(t, req, text)
 			return aitest.ChatReply{Chunks: []string{`{"total":1}`}, PromptTokens: 11, CompletionTokens: 3}
 		},
 		Transcriptions: func(_ context.Context, req aitest.TranscriptionRequest) aitest.Reply {
 			return aitest.TranscriptionReply{Text: s.said[string(req.File)]}
 		},
-		Embeddings: embedAll,
+		Embeddings: pipelinetest.EmbedAll,
 	})
 }
 
@@ -113,21 +114,21 @@ func (s *timelineServer) asked() []string {
 
 func timelineConfig(t *testing.T, e *aitest.Endpoint, edit func(*docinfer.Config)) docinfer.Config {
 	t.Helper()
-	client := newClient(t, e.URL(), ai.TranscribeRoute)
-	return extractConfig(t, e, func(c *docinfer.Config) {
-		c.Vision = &docinfer.Vision{Client: client, Model: visionModel, Served: visionServed, MaxTokens: visionTokens}
-		c.Transcription = &docinfer.Transcription{Client: client, Model: transcriptionModel, Served: transcriptionServed}
+	client := pipelinetest.NewClient(t, e.URL(), ai.TranscribeRoute)
+	return pipelinetest.ExtractConfig(t, e, func(c *docinfer.Config) {
+		c.Vision = &docinfer.Vision{Client: client, Model: pipelinetest.VisionModel, Served: pipelinetest.VisionServed, MaxTokens: pipelinetest.VisionTokens}
+		c.Transcription = &docinfer.Transcription{Client: client, Model: pipelinetest.TranscriptionModel, Served: pipelinetest.TranscriptionServed}
 		if edit != nil {
 			edit(c)
 		}
 	})
 }
 
-func timelining() docinfer.Options { return docinfer.Options{Timeline: new(theExtract)} }
+func timelining() docinfer.Options { return docinfer.Options{Timeline: new(pipelinetest.TheExtract)} }
 
-func timelines(o outcome) []docinfer.Inference {
+func timelines(o pipelinetest.Outcome) []docinfer.Inference {
 	var out []docinfer.Inference
-	for _, inf := range o.inferences {
+	for _, inf := range o.Inferences {
 		if inf.Scope == docinfer.ScopeTimeline {
 			out = append(out, inf)
 		}
@@ -135,8 +136,8 @@ func timelines(o outcome) []docinfer.Inference {
 	return out
 }
 
-func resultIndex(o outcome, match func(docinfer.Result) bool) int {
-	return slices.IndexFunc(o.all, match)
+func resultIndex(o pipelinetest.Outcome, match func(docinfer.Result) bool) int {
+	return slices.IndexFunc(o.All, match)
 }
 
 func videoInputs(t *testing.T, content *dispatch.MemoryContent) []docinfer.Input {
@@ -144,9 +145,9 @@ func videoInputs(t *testing.T, content *dispatch.MemoryContent) []docinfer.Input
 	return []docinfer.Input{
 		planInput(t, content, dispatch.MediaVideoPlan, 0),
 		frameInput(t, content, shotTitle, 0),
-		videoWindowInput(t, content, win{index: 0, clip: "clip 0", said: said0, after: "8-10"}, "0", "10"),
+		videoWindowInput(t, content, pipelinetest.Win{Index: 0, Clip: "clip 0", Said: pipelinetest.Said0, After: "8-10"}, "0", "10"),
 		frameInput(t, content, shotDesk, 1),
-		videoWindowInput(t, content, win{index: 1, clip: "clip 1", said: said1, before: "8-10"}, "8", "19.5"),
+		videoWindowInput(t, content, pipelinetest.Win{Index: 1, Clip: "clip 1", Said: said1, Before: "8-10"}, "8", "19.5"),
 		frameInput(t, content, shotRefused, 2),
 		frameInput(t, content, shotCredits, 3),
 		ownEvent(videoPart, videoStage),
@@ -156,7 +157,7 @@ func videoInputs(t *testing.T, content *dispatch.MemoryContent) []docinfer.Input
 func videoServer() *timelineServer {
 	return &timelineServer{
 		descs: map[string]string{shotTitle.image: titleCard, shotDesk.image: deskScene, shotCredits.image: creditsRoll},
-		said:  map[string]string{"clip 0": said0, "clip 1": said1},
+		said:  map[string]string{"clip 0": pipelinetest.Said0, "clip 1": said1},
 	}
 }
 
@@ -170,12 +171,12 @@ func TestRunTimeline(t *testing.T) {
 	s := videoServer()
 	e := s.serve(t)
 	cfg := timelineConfig(t, e, nil)
-	p := newPipeline(t, cfg)
+	p := pipelinetest.NewPipeline(t, cfg)
 	content := dispatch.NewMemoryContent()
 	inputs := videoInputs(t, content)
-	o := collect(t, p.Run(t.Context(), content, seq(inputs...), timelining()))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(inputs...), timelining()))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if got := s.asked(); !slices.Equal(got, []string{videoTimeline}) {
 		t.Fatalf("extracted %q, want the timeline\n%s", got, videoTimeline)
@@ -184,19 +185,19 @@ func TestRunTimeline(t *testing.T) {
 	if len(tls) != 1 {
 		t.Fatalf("%d timeline inferences, want 1", len(tls))
 	}
-	tr := joinedAt(t, []string{said0, said1}, 2)
+	tr := pipelinetest.JoinedAt(t, []string{pipelinetest.Said0, said1}, 2)
 	if len(tr.Seams) != 1 || tr.Seams[0].Position != 4 {
 		t.Fatalf("the join's seams %+v, want the second window's words from word 4", tr.Seams)
 	}
 	transcriptText := tr.Text()
 	inf := tls[0]
-	want := []string{sha(transcriptText), sha(titleCard), sha(deskScene), sha(creditsRoll)}
+	want := []string{pipelinetest.SHA(transcriptText), pipelinetest.SHA(titleCard), pipelinetest.SHA(deskScene), pipelinetest.SHA(creditsRoll)}
 	if inf.Capability != docinfer.CapabilityExtraction || inf.Part != videoPart.ID || inf.Outcome != docinfer.OutcomeExtracted ||
 		inf.Text != `{"total":1}` || !slices.Equal(inf.ContentSHA256, want) || inf.Held || len(inf.Failed) != 0 ||
 		inf.Usage != (docinfer.Usage{Input: 11, Output: 3}) {
 		t.Errorf("timeline inference %+v, want extracted of part %s from %v", inf, videoPart.ID, want)
 	}
-	if got := deltas(t, o, videoTimeline); !slices.Equal(got, []string{`{"total":1}`}) {
+	if got := pipelinetest.Deltas(t, o, videoTimeline); !slices.Equal(got, []string{`{"total":1}`}) {
 		t.Errorf("progress %q, want the timeline's one delta", got)
 	}
 
@@ -207,17 +208,17 @@ func TestRunTimeline(t *testing.T) {
 	if echo < 0 || settled < 0 || echo >= at || at >= settled {
 		t.Errorf("the own event's echo at %d, the timeline at %d, the own event settled at %d; want them in that order", echo, at, settled)
 	}
-	for i, r := range o.all {
+	for i, r := range o.All {
 		if inf := r.Inference; inf != nil && inf.Capability != docinfer.CapabilityExtraction && i > at {
 			t.Errorf("the %s inference of %v at %d, after the timeline at %d", inf.Capability, inf.ContentSHA256, i, at)
 		}
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: 1}, docinfer.Usage{Input: 11, Output: 3})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: 1}, docinfer.Usage{Input: 11, Output: 3})
 
 	first := len(e.Requests())
-	o = collect(t, p.Run(t.Context(), content, seq(videoInputs(t, content)...), timelining()))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o = pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(videoInputs(t, content)...), timelining()))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if tls := timelines(o); len(tls) != 1 || !tls[0].Held || tls[0].Text != `{"total":1}` || tls[0].Usage != (docinfer.Usage{}) {
 		t.Errorf("the held timeline %+v, want one, held, with no usage", tls)
@@ -225,42 +226,42 @@ func TestRunTimeline(t *testing.T) {
 	if n := len(e.Requests()); n != first {
 		t.Errorf("%d requests after the cached rerun, want the first run's %d", n, first)
 	}
-	if len(o.progress) != 0 {
-		t.Errorf("a held timeline yielded progress %+v", o.progress)
+	if len(o.Progress) != 0 {
+		t.Errorf("a held timeline yielded progress %+v", o.Progress)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Held: 1}, docinfer.Usage{})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Held: 1}, docinfer.Usage{})
 }
 
 func TestRunTimelineOfNoAudioPart(t *testing.T) {
-	s := &timelineServer{said: map[string]string{"clip 0": said0, "clip 1": said1, "clip 2": said2}}
+	s := &timelineServer{said: map[string]string{"clip 0": pipelinetest.Said0, "clip 1": said1, "clip 2": said2}}
 	e := s.serve(t)
 	content := dispatch.NewMemoryContent()
-	inputs := seq(windowInput(t, content, win0), windowInput(t, content, win1), windowInput(t, content, win2),
-		ownEvent(audioPart, audioStage))
-	o := collect(t, newPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, inputs, timelining()))
-	if o.err != nil {
-		t.Fatal(o.err)
+	inputs := pipelinetest.Seq(pipelinetest.WindowInput(t, content, win0), pipelinetest.WindowInput(t, content, win1), pipelinetest.WindowInput(t, content, win2),
+		ownEvent(pipelinetest.AudioPart, pipelinetest.AudioStage))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, inputs, timelining()))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if n := len(timelines(o)); n != 0 || len(s.asked()) != 0 {
 		t.Errorf("%d timelines, extractions %q, of an audio part; want none", n, s.asked())
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{}, docinfer.Usage{})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{}, docinfer.Usage{})
 }
 
 func TestRunTimelineOfNothingSeenOrHeard(t *testing.T) {
 	s := &timelineServer{said: map[string]string{"clip 0": ""}}
 	e := s.serve(t)
 	content := dispatch.NewMemoryContent()
-	inputs := seq(frameInput(t, content, shotRefused, 0),
-		videoWindowInput(t, content, win{index: 0, clip: "clip 0"}, "0", "10"), ownEvent(videoPart, videoStage))
-	o := collect(t, newPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, inputs, timelining()))
-	if o.err != nil {
-		t.Fatal(o.err)
+	inputs := pipelinetest.Seq(frameInput(t, content, shotRefused, 0),
+		videoWindowInput(t, content, pipelinetest.Win{Index: 0, Clip: "clip 0"}, "0", "10"), ownEvent(videoPart, videoStage))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, inputs, timelining()))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if n := len(timelines(o)); n != 0 || len(s.asked()) != 0 {
 		t.Errorf("%d timelines, extractions %q, of a video with no description and no words; want none", n, s.asked())
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{}, docinfer.Usage{})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{}, docinfer.Usage{})
 }
 
 func TestRunTimelineWithoutOwnEvent(t *testing.T) {
@@ -268,9 +269,9 @@ func TestRunTimelineWithoutOwnEvent(t *testing.T) {
 	e := s.serve(t)
 	content := dispatch.NewMemoryContent()
 	inputs := videoInputs(t, content)
-	o := collect(t, newPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, seq(inputs[:len(inputs)-1]...), timelining()))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, pipelinetest.Seq(inputs[:len(inputs)-1]...), timelining()))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if got := s.asked(); !slices.Equal(got, []string{videoTimeline}) || len(timelines(o)) != 1 {
 		t.Errorf("extracted %q, %d timelines; want the timeline once the inputs end", got, len(timelines(o)))
@@ -289,9 +290,9 @@ func TestRunTimelineWindows(t *testing.T) {
 	e := s.serve(t)
 	cfg := timelineConfig(t, e, func(c *docinfer.Config) { c.Extraction.WindowRunes = bound })
 	content := dispatch.NewMemoryContent()
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content, seq(videoInputs(t, content)...), timelining()))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content, pipelinetest.Seq(videoInputs(t, content)...), timelining()))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	asked := s.asked()
 	var windows, combines []string
@@ -324,38 +325,38 @@ func TestRunTimelineWindows(t *testing.T) {
 	if inf := tls[0]; inf.Text != `{"total":9}` || inf.Outcome != docinfer.OutcomeExtracted || inf.Usage != usage {
 		t.Errorf("timeline %+v, want the combine's reply, extracted, usage %+v", inf, usage)
 	}
-	for _, p := range o.progress {
-		if !slices.ContainsFunc(asked, func(text string) bool { return sha(text) == p.ContentSHA256 }) {
+	for _, p := range o.Progress {
+		if !slices.ContainsFunc(asked, func(text string) bool { return pipelinetest.SHA(text) == p.ContentSHA256 }) {
 			t.Errorf("progress of %s, no call's input", p.ContentSHA256)
 		}
 	}
-	if len(o.progress) != n+1 {
-		t.Errorf("%d progress results, want one per call, %d", len(o.progress), n+1)
+	if len(o.Progress) != n+1 {
+		t.Errorf("%d progress results, want one per call, %d", len(o.Progress), n+1)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: n + 1}, usage)
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: n + 1}, usage)
 }
 
 func TestRunTimelineBesideDocument(t *testing.T) {
 	s := videoServer()
 	e := s.serve(t)
 	content := dispatch.NewMemoryContent()
-	opts := docinfer.Options{Extract: new(theExtract), Document: new(theExtract), Timeline: new(theExtract)}
-	o := collect(t, newPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, seq(videoInputs(t, content)...), opts))
-	if o.err != nil {
-		t.Fatal(o.err)
+	opts := docinfer.Options{Extract: new(pipelinetest.TheExtract), Document: new(pipelinetest.TheExtract), Timeline: new(pipelinetest.TheExtract)}
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, pipelinetest.Seq(videoInputs(t, content)...), opts))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	if !slices.Contains(s.asked(), videoTimeline) || len(timelines(o)) != 1 {
 		t.Errorf("extracted %q, %d timelines; want the timeline among them", s.asked(), len(timelines(o)))
 	}
 	const sources = 4
-	inf := theDocument(t, o)
+	inf := pipelinetest.TheDocument(t, o)
 	if len(inf.ContentSHA256) != sources {
 		t.Errorf("document of %v, want the three descriptions and the transcript", inf.ContentSHA256)
 	}
-	if n := len(extractions(o)); n != sources+2 {
+	if n := len(pipelinetest.Extractions(o)); n != sources+2 {
 		t.Errorf("%d extractions, want each source's, the timeline's, and the document's, %d", n, sources+2)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: sources + 2, Requests: sources + 2},
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: sources + 2, Requests: sources + 2},
 		docinfer.Usage{Input: 11 * (sources + 2), Output: 3 * (sources + 2)})
 }
 
@@ -363,9 +364,9 @@ func TestRunTimelineFrameWithoutTime(t *testing.T) {
 	s := videoServer()
 	e := s.serve(t)
 	content := dispatch.NewMemoryContent()
-	inputs := seq(frameInput(t, content, shot{image: shotTitle.image}, 0), ownEvent(videoPart, videoStage))
-	o := collect(t, newPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, inputs, timelining()))
-	if !docinfer.Permanent(o.err) || !strings.Contains(o.err.Error(), dispatch.MetaTime) {
-		t.Errorf("Run: %v, want a permanent error naming the frame's time", o.err)
+	inputs := pipelinetest.Seq(frameInput(t, content, shot{image: shotTitle.image}, 0), ownEvent(videoPart, videoStage))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, timelineConfig(t, e, nil)).Run(t.Context(), content, inputs, timelining()))
+	if !docinfer.Permanent(o.Err) || !strings.Contains(o.Err.Error(), dispatch.MetaTime) {
+		t.Errorf("Run: %v, want a permanent error naming the frame's time", o.Err)
 	}
 }

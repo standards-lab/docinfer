@@ -12,6 +12,7 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/chunk"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai/aitest"
 )
@@ -36,18 +37,18 @@ func (s spansRun) run(t *testing.T, splitter chunk.Splitter) (chunks []docinfer.
 	var requests embedRequests
 	counter := &countingCounter{}
 	e := aitest.Serve(t, aitest.Routes{Embeddings: requests.route})
-	cfg := runConfig(t, e, func(c *docinfer.Config) {
+	cfg := pipelinetest.RunConfig(t, e, func(c *docinfer.Config) {
 		c.Cache = s.cache
 		c.Chunker = splitter
 		c.Chunker.Count = counter.count
 	})
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), s.content,
-		seq(outputInput(t, s.content, childPart, dispatch.TextOutput, s.text)), docinfer.Options{}))
-	if o.err != nil {
-		t.Fatalf("Run: %v", o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), s.content,
+		pipelinetest.Seq(pipelinetest.OutputInput(t, s.content, pipelinetest.ChildPart, dispatch.TextOutput, s.text)), docinfer.Options{}))
+	if o.Err != nil {
+		t.Fatalf("Run: %v", o.Err)
 	}
-	for _, p := range o.chunks() {
-		chunks = append(chunks, p.chunk)
+	for _, p := range o.Chunks() {
+		chunks = append(chunks, p.Chunk)
 	}
 	slices.SortFunc(chunks, func(a, b docinfer.Chunk) int { return a.Index - b.Index })
 	return chunks, counter.calls.Load(), len(requests.all())
@@ -58,7 +59,7 @@ func chunkIdentity(splitter chunk.Splitter) docinfer.Identity {
 }
 
 func chunkKey(splitter chunk.Splitter, text string) string {
-	return docinfer.Key(chunkIdentity(splitter), sha(text))
+	return docinfer.Key(chunkIdentity(splitter), pipelinetest.SHA(text))
 }
 
 func heldValue(t *testing.T, c docinfer.Cache, key string) []byte {
@@ -78,7 +79,7 @@ func TestRunHoldsChunkSpans(t *testing.T) {
 	for name, newCache := range caches {
 		t.Run(name, func(t *testing.T) {
 			s := spansRun{cache: newCache(t), content: dispatch.NewMemoryContent(), text: spansText}
-			splitter := chunk.Splitter{Bound: 10, Runes: 1000, Model: embeddingServed}
+			splitter := chunk.Splitter{Bound: 10, Runes: 1000, Model: pipelinetest.EmbeddingServed}
 
 			first, counts, embeds := s.run(t, splitter)
 			if counts == 0 || embeds == 0 || len(first) < 2 {
@@ -99,8 +100,8 @@ func TestRunHoldsChunkSpans(t *testing.T) {
 			}
 
 			for what, other := range map[string]chunk.Splitter{
-				"another bound": {Bound: 11, Runes: 1000, Model: embeddingServed},
-				"another runes": {Bound: 10, Runes: 999, Model: embeddingServed},
+				"another bound": {Bound: 11, Runes: 1000, Model: pipelinetest.EmbeddingServed},
+				"another runes": {Bound: 10, Runes: 999, Model: pipelinetest.EmbeddingServed},
 				"another model": {Bound: 10, Runes: 1000, Model: "org/other-tokenizer"},
 			} {
 				if _, counts, _ := s.run(t, other); counts == 0 {
@@ -136,7 +137,7 @@ func TestRunHoldsChunkSpans(t *testing.T) {
 
 func TestRunHoldsNoChunks(t *testing.T) {
 	s := spansRun{cache: docinfer.NewMemoryCache(), content: dispatch.NewMemoryContent(), text: " \n\t "}
-	splitter := chunk.Splitter{Bound: 10, Runes: 1000, Model: embeddingServed}
+	splitter := chunk.Splitter{Bound: 10, Runes: 1000, Model: pipelinetest.EmbeddingServed}
 	if chunks, _, _ := s.run(t, splitter); len(chunks) != 0 {
 		t.Fatalf("a blank text: %d chunks, want none", len(chunks))
 	}
@@ -151,14 +152,14 @@ func TestRunHoldsNoChunks(t *testing.T) {
 func TestRunHoldsNoSpansOnACountFailure(t *testing.T) {
 	cache := docinfer.NewMemoryCache()
 	content := dispatch.NewMemoryContent()
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
-	splitter := chunk.Splitter{Bound: 10, Runes: 1000, Model: embeddingServed, Count: func(context.Context, string) (int, error) {
+	e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll})
+	splitter := chunk.Splitter{Bound: 10, Runes: 1000, Model: pipelinetest.EmbeddingServed, Count: func(context.Context, string) (int, error) {
 		return 0, errors.New("no count")
 	}}
-	cfg := runConfig(t, e, func(c *docinfer.Config) { c.Cache, c.Chunker = cache, splitter })
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content,
-		seq(outputInput(t, content, childPart, dispatch.TextOutput, spansText)), docinfer.Options{}))
-	if o.err == nil {
+	cfg := pipelinetest.RunConfig(t, e, func(c *docinfer.Config) { c.Cache, c.Chunker = cache, splitter })
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content,
+		pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, spansText)), docinfer.Options{}))
+	if o.Err == nil {
 		t.Fatal("Run with a failing count: no error")
 	}
 	if v := heldValue(t, cache, chunkKey(splitter, spansText)); v != nil {

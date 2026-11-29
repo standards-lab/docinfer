@@ -12,6 +12,7 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/docinfertest"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 )
 
 func TestCache(t *testing.T) {
@@ -42,7 +43,7 @@ func TestFileCacheLayout(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "made")
 	c := newFileCache(t, dir)
-	key := docinfer.Key(docinfer.Identity{Capability: docinfer.CapabilityVision, Model: "m", Settings: `{"request":"1"}`}, sha("image"))
+	key := docinfer.Key(docinfer.Identity{Capability: docinfer.CapabilityVision, Model: "m", Settings: `{"request":"1"}`}, pipelinetest.SHA("image"))
 	value := []byte(`{"text":"a cat"}`)
 	if err := c.Put(ctx, key, value); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestFileCacheRefusesForeignKeys(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	c := newFileCache(t, dir)
-	hash := strings.TrimPrefix(docinfer.Key(docinfer.Identity{Capability: docinfer.CapabilityEmbeddings}, sha("x")), "embeddings/")
+	hash := strings.TrimPrefix(docinfer.Key(docinfer.Identity{Capability: docinfer.CapabilityEmbeddings}, pipelinetest.SHA("x")), "embeddings/")
 	for _, key := range []string{
 		"", hash, "embeddings/", "/" + hash, "Embeddings/" + hash, "embeddings/" + strings.ToUpper(hash),
 		"embeddings/" + hash[:63], "embeddings/" + hash + "0", "../" + hash, "embeddings/../" + hash[3:],

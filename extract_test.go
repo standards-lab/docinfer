@@ -1,10 +1,7 @@
 package docinfer_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +16,7 @@ import (
 	"time"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
@@ -27,43 +25,17 @@ import (
 )
 
 const (
-	extractModel  = "extraction-model"
-	extractServed = "org/extraction-1"
-	extractTokens = 200
-	extractWindow = 4000
-	extractPrompt = "Extract the total."
-	extractName   = "invoice_total"
 	extractRefuse = "I can't extract from this."
 )
 
 var (
-	extractSchema = jsontext.Value(`{"type":"object","properties":{"total":{"type":"number"}},"required":["total"],"additionalProperties":false}`)
-	theExtract    = docinfer.Extract{Name: extractName, Prompt: extractPrompt, Schema: extractSchema}
-	extractPieces = []string{`{"total"`, `: 12`, `.5`, `}`}
-	extractJSON   = strings.Join(extractPieces, "")
-	extractID     = docinfer.Extraction{Model: extractModel, Served: extractServed, MaxTokens: extractTokens, Reasoning: protocol.ReasoningEffortLow}.Identity(theExtract)
+	extractJSON = strings.Join(pipelinetest.ExtractPieces, "")
+	extractID   = docinfer.Extraction{Model: pipelinetest.ExtractModel, Served: pipelinetest.ExtractServed, MaxTokens: pipelinetest.ExtractTokens, Reasoning: protocol.ReasoningEffortLow}.Identity(pipelinetest.TheExtract)
 )
-
-func extractConfig(t *testing.T, e *aitest.Endpoint, edit func(*docinfer.Config)) docinfer.Config {
-	t.Helper()
-	return runConfig(t, e, func(c *docinfer.Config) {
-		c.Extraction = &docinfer.Extraction{
-			Client: newClient(t, e.URL(), ai.TranscribeRoute), Model: extractModel, Served: extractServed, MaxTokens: extractTokens,
-			Reasoning: protocol.ReasoningEffortLow, WindowRunes: extractWindow,
-		}
-		if edit != nil {
-			edit(c)
-		}
-	})
-}
-
-func extracting(final bool) docinfer.Options {
-	return docinfer.Options{Extract: new(theExtract), Final: final}
-}
 
 func extractPipeline(t *testing.T, cfg docinfer.Config, times ...time.Duration) *docinfer.Pipeline {
 	t.Helper()
-	p := newPipeline(t, cfg)
+	p := pipelinetest.NewPipeline(t, cfg)
 	if len(times) == 0 {
 		times = []time.Duration{0}
 	}
@@ -78,45 +50,8 @@ func extractPipeline(t *testing.T, cfg docinfer.Config, times ...time.Duration) 
 
 func extractRoute(t *testing.T, text string, reply aitest.Reply) func(context.Context, aitest.ChatRequest) aitest.Reply {
 	return func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
-		checkExtractRequest(t, req, text)
+		pipelinetest.CheckExtractRequest(t, req, text)
 		return reply
-	}
-}
-
-func checkExtractRequest(t *testing.T, req aitest.ChatRequest, text string) {
-	t.Helper()
-	if !req.Stream || req.Model != extractModel || req.MaxTokens != extractTokens || req.ReasoningEffort != "low" ||
-		req.SchemaName != extractName {
-		t.Errorf("request: stream %t, model %q, max tokens %d, effort %q, schema %q; want streamed, %q, %d, low, %q",
-			req.Stream, req.Model, req.MaxTokens, req.ReasoningEffort, req.SchemaName, extractModel, extractTokens, extractName)
-	}
-	var body struct {
-		ResponseFormat struct {
-			Type       string `json:"type"`
-			JSONSchema struct {
-				Strict bool            `json:"strict"`
-				Schema json.RawMessage `json:"schema"`
-			} `json:"json_schema"`
-		} `json:"response_format"`
-	}
-	if err := json.Unmarshal(req.Body, &body); err != nil {
-		t.Fatalf("the request's body: %v", err)
-	}
-	f := body.ResponseFormat
-	var schema bytes.Buffer
-	if err := json.Compact(&schema, f.JSONSchema.Schema); err != nil || f.Type != "json_schema" || !f.JSONSchema.Strict ||
-		schema.String() != string(extractSchema) {
-		t.Errorf("response_format: type %q, strict %t, schema %s; want a strict json_schema of %s",
-			f.Type, f.JSONSchema.Strict, f.JSONSchema.Schema, extractSchema)
-	}
-	if len(req.Messages) != 2 {
-		t.Fatalf("request of %d messages, want the prompt's and the text's", len(req.Messages))
-	}
-	if m := req.Messages[0]; m.Role != "system" || m.Text != extractPrompt {
-		t.Errorf("first message: role %q, text %q; want system, the prompt", m.Role, m.Text)
-	}
-	if m := req.Messages[1]; m.Role != "user" || m.Text != text {
-		t.Errorf("second message: role %q, text %q; want user, %q", m.Role, m.Text, text)
 	}
 }
 
@@ -125,191 +60,92 @@ func heldExtraction(t *testing.T, cache docinfer.Cache, text string) *docinfer.H
 	return heldUnder(t, cache, extractID, text)
 }
 
-func extractions(o outcome) []docinfer.Inference {
-	var out []docinfer.Inference
-	for _, inf := range o.inferences {
-		if inf.Capability == docinfer.CapabilityExtraction {
-			out = append(out, inf)
-		}
-	}
-	return out
-}
-
-func oneExtraction(t *testing.T, o outcome, part dispatch.Part, text string) docinfer.Inference {
+func oneExtraction(t *testing.T, o pipelinetest.Outcome, part dispatch.Part, text string) docinfer.Inference {
 	t.Helper()
-	infs := extractions(o)
+	infs := pipelinetest.Extractions(o)
 	if len(infs) != 1 {
 		t.Fatalf("%d extractions, want 1", len(infs))
 	}
 	inf := infs[0]
-	if inf.Part != part.ID || !slices.Equal(inf.ContentSHA256, []string{sha(text)}) {
-		t.Errorf("extraction of part %q, content %v; want part %q, text %s", inf.Part, inf.ContentSHA256, part.ID, sha(text))
+	if inf.Part != part.ID || !slices.Equal(inf.ContentSHA256, []string{pipelinetest.SHA(text)}) {
+		t.Errorf("extraction of part %q, content %v; want part %q, text %s", inf.Part, inf.ContentSHA256, part.ID, pipelinetest.SHA(text))
 	}
 	return inf
 }
 
-func deltas(t *testing.T, o outcome, text string) []string {
-	t.Helper()
-	var out []string
-	for _, p := range o.progress {
-		if p.ContentSHA256 != sha(text) {
-			t.Errorf("progress of text %s, want %s", p.ContentSHA256, sha(text))
-		}
-		out = append(out, p.Delta)
-	}
-	return out
-}
-
-func chatRequests(e *aitest.Endpoint) int {
-	n := 0
-	for _, r := range e.Requests() {
-		if strings.HasSuffix(r.Path, "/chat/completions") {
-			n++
-		}
-	}
-	return n
-}
-
-func checkExtractionCounts(t *testing.T, o outcome, xc docinfer.ExtractionCounts, usage docinfer.Usage) {
-	t.Helper()
-	if o.counts == nil || o.counts.Extraction == nil || o.counts.Tokens.Extraction == nil {
-		t.Fatalf("counts %+v, want extraction counts", o.counts)
-	}
-	if *o.counts.Extraction != xc || *o.counts.Tokens.Extraction != usage {
-		t.Errorf("extraction counts %+v, tokens %+v; want %+v, %+v", *o.counts.Extraction, *o.counts.Tokens.Extraction, xc, usage)
-	}
-}
-
-func runText(t *testing.T, p *docinfer.Pipeline, opts docinfer.Options) outcome {
+func runText(t *testing.T, p *docinfer.Pipeline, opts docinfer.Options) pipelinetest.Outcome {
 	t.Helper()
 	content := dispatch.NewMemoryContent()
-	return collect(t, p.Run(t.Context(), content, seq(outputInput(t, content, childPart, dispatch.TextOutput, plainText)), opts))
+	return pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText)), opts))
 }
 
 func TestRunExtracts(t *testing.T) {
 	e := aitest.Serve(t, aitest.Routes{
-		ChatCompletions: extractRoute(t, plainText, aitest.ChatReply{Chunks: extractPieces, PromptTokens: 20, CompletionTokens: 9}),
-		Embeddings:      embedAll,
+		ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ChatReply{Chunks: pipelinetest.ExtractPieces, PromptTokens: 20, CompletionTokens: 9}),
+		Embeddings:      pipelinetest.EmbedAll,
 	})
-	cfg := extractConfig(t, e, nil)
+	cfg := pipelinetest.ExtractConfig(t, e, nil)
 	p := extractPipeline(t, cfg, 0, 500*time.Millisecond, time.Second, 1200*time.Millisecond)
 	content := dispatch.NewMemoryContent()
 	inputs := func() iter.Seq2[docinfer.Input, error] {
-		return seq(outputInput(t, content, childPart, dispatch.TextOutput, plainText), metadataInput(),
-			outputInput(t, content, childPart, dispatch.MarkdownOutput, ""))
+		return pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText), pipelinetest.MetadataInput(),
+			pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.MarkdownOutput, ""))
 	}
 
-	o := collect(t, p.Run(t.Context(), content, inputs(), extracting(false)))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, p.Run(t.Context(), content, inputs(), pipelinetest.Extracting(false)))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	inf := oneExtraction(t, o, childPart, plainText)
-	if inf.Outcome != docinfer.OutcomeExtracted || inf.Text != extractJSON || inf.TextSHA256 != sha(extractJSON) ||
+	inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText)
+	if inf.Outcome != docinfer.OutcomeExtracted || inf.Text != extractJSON || inf.TextSHA256 != pipelinetest.SHA(extractJSON) ||
 		inf.Reason != "" || inf.Held || inf.Usage != (docinfer.Usage{Input: 20, Output: 9}) || inf.Failed != nil {
 		t.Errorf("extraction %+v, want extracted, its JSON, and the reply's usage", inf)
 	}
-	if got, want := deltas(t, o, plainText), []string{extractPieces[0], extractPieces[1] + extractPieces[2]}; !slices.Equal(got, want) {
+	if got, want := pipelinetest.Deltas(t, o, pipelinetest.PlainText), []string{pipelinetest.ExtractPieces[0], pipelinetest.ExtractPieces[1] + pipelinetest.ExtractPieces[2]}; !slices.Equal(got, want) {
 		t.Errorf("progress %q, want %q", got, want)
 	}
-	if h := heldExtraction(t, cfg.Cache, plainText); h == nil || !reflect.DeepEqual(*h, docinfer.Held{Text: extractJSON}) {
+	if h := heldExtraction(t, cfg.Cache, pipelinetest.PlainText); h == nil || !reflect.DeepEqual(*h, docinfer.Held{Text: extractJSON}) {
 		t.Errorf("held %+v, want the extraction's JSON", h)
 	}
-	if n := chatRequests(e); n != 1 {
+	if n := pipelinetest.ChatRequests(e); n != 1 {
 		t.Errorf("%d extraction requests, want the text output's alone", n)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: 1}, docinfer.Usage{Input: 20, Output: 9})
-	if o.counts.Texts != 2 || o.counts.Metadata != 1 || o.counts.Embedded == 0 {
-		t.Errorf("counts %+v, want the texts and the metadata chunked", o.counts)
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: 1}, docinfer.Usage{Input: 20, Output: 9})
+	if o.Counts.Texts != 2 || o.Counts.Metadata != 1 || o.Counts.Embedded == 0 {
+		t.Errorf("counts %+v, want the texts and the metadata chunked", o.Counts)
 	}
 
-	o = collect(t, p.Run(t.Context(), content, inputs(), extracting(false)))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o = pipelinetest.Collect(t, p.Run(t.Context(), content, inputs(), pipelinetest.Extracting(false)))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	if inf := oneExtraction(t, o, childPart, plainText); inf.Outcome != docinfer.OutcomeExtracted || !inf.Held ||
+	if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); inf.Outcome != docinfer.OutcomeExtracted || !inf.Held ||
 		inf.Text != extractJSON || inf.Usage != (docinfer.Usage{}) {
 		t.Errorf("the held extraction %+v, want extracted, held, with no usage", inf)
 	}
-	if len(o.progress) != 0 {
-		t.Errorf("a held extraction yielded progress %+v", o.progress)
+	if len(o.Progress) != 0 {
+		t.Errorf("a held extraction yielded progress %+v", o.Progress)
 	}
-	if n := chatRequests(e); n != 1 {
+	if n := pipelinetest.ChatRequests(e); n != 1 {
 		t.Errorf("%d extraction requests after the second run, want the first run's one", n)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Held: 1}, docinfer.Usage{})
-}
-
-func TestRunExtractsInferredTexts(t *testing.T) {
-	var (
-		mu    sync.Mutex
-		asked []string
-	)
-	e := aitest.Serve(t, aitest.Routes{
-		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
-			if !req.Stream {
-				return aitest.ChatReply{Text: description}
-			}
-			text := req.Messages[len(req.Messages)-1].Text
-			checkExtractRequest(t, req, text)
-			mu.Lock()
-			asked = append(asked, text)
-			mu.Unlock()
-			return aitest.ChatReply{Chunks: []string{`{"total":1}`}}
-		},
-		Transcriptions: func(context.Context, aitest.TranscriptionRequest) aitest.Reply {
-			return aitest.TranscriptionReply{Text: said0}
-		},
-		Embeddings: embedAll,
-	})
-	client := newClient(t, e.URL(), ai.TranscribeRoute)
-	cfg := extractConfig(t, e, func(c *docinfer.Config) {
-		c.Vision = &docinfer.Vision{Client: client, Model: visionModel, Served: visionServed, MaxTokens: visionTokens}
-		c.Transcription = &docinfer.Transcription{Client: client, Model: transcriptionModel, Served: transcriptionServed}
-	})
-	content := dispatch.NewMemoryContent()
-	inputs := seq(imageInput(t, content, imageBytes, imageType), windowInput(t, content, win{index: 0, clip: "clip 0", said: said0}),
-		metadataInput())
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content, inputs, extracting(false)))
-	if o.err != nil {
-		t.Fatal(o.err)
-	}
-	transcriptText := joinedAt(t, []string{said0}).Text()
-	slices.Sort(asked)
-	if want := []string{description, transcriptText}; !slices.Equal(asked, slices.Sorted(slices.Values(want))) {
-		t.Errorf("extracted %q, want the description and the transcript", asked)
-	}
-	infs := extractions(o)
-	if len(infs) != 2 {
-		t.Fatalf("%d extractions, want 2", len(infs))
-	}
-	for _, want := range []struct {
-		part dispatch.Part
-		text string
-	}{{childPart, description}, {audioPart, transcriptText}} {
-		if !slices.ContainsFunc(infs, func(inf docinfer.Inference) bool {
-			return inf.Part == want.part.ID && slices.Equal(inf.ContentSHA256, []string{sha(want.text)}) &&
-				inf.Outcome == docinfer.OutcomeExtracted && inf.Text == `{"total":1}`
-		}) {
-			t.Errorf("no extraction of %q on part %s among %+v", want.text, want.part.ID, infs)
-		}
-	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 2, Requests: 2}, docinfer.Usage{})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Held: 1}, docinfer.Usage{})
 }
 
 func TestRunExtractionProgressStreams(t *testing.T) {
 	gate := &aitest.Gate{}
 	e := aitest.Serve(t, aitest.Routes{
-		ChatCompletions: extractRoute(t, plainText, aitest.ChatReply{Chunks: extractPieces, Hold: gate, HoldAfter: 1}),
-		Embeddings:      embedAll,
+		ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ChatReply{Chunks: pipelinetest.ExtractPieces, Hold: gate, HoldAfter: 1}),
+		Embeddings:      pipelinetest.EmbedAll,
 	})
-	p := extractPipeline(t, extractConfig(t, e, nil))
+	p := extractPipeline(t, pipelinetest.ExtractConfig(t, e, nil))
 	content := dispatch.NewMemoryContent()
-	results := p.Run(t.Context(), content, seq(outputInput(t, content, childPart, dispatch.TextOutput, plainText)), extracting(false))
+	results := p.Run(t.Context(), content, pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText)), pipelinetest.Extracting(false))
 	first := make(chan struct{})
-	done := make(chan outcome, 1)
+	done := make(chan pipelinetest.Outcome, 1)
 	go func() {
 		var once sync.Once
-		done <- collect(t, func(yield func(docinfer.Result, error) bool) {
+		done <- pipelinetest.Collect(t, func(yield func(docinfer.Result, error) bool) {
 			for r, err := range results {
 				if r.Progress != nil {
 					once.Do(func() { close(first) })
@@ -321,87 +157,87 @@ func TestRunExtractionProgressStreams(t *testing.T) {
 		})
 	}()
 	gate.Await(t, 1)
-	receive(t, first, "progress while the stream is held")
+	pipelinetest.Receive(t, first, "progress while the stream is held")
 	gate.Open()
 
-	o := receive(t, done, "outcome of the run")
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Receive(t, done, "outcome of the run")
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	if got := deltas(t, o, plainText); !slices.Equal(got, extractPieces[:1]) {
-		t.Errorf("progress %q, want %q", got, extractPieces[:1])
+	if got := pipelinetest.Deltas(t, o, pipelinetest.PlainText); !slices.Equal(got, pipelinetest.ExtractPieces[:1]) {
+		t.Errorf("progress %q, want %q", got, pipelinetest.ExtractPieces[:1])
 	}
-	if inf := oneExtraction(t, o, childPart, plainText); inf.Outcome != docinfer.OutcomeExtracted || inf.Text != extractJSON {
+	if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); inf.Outcome != docinfer.OutcomeExtracted || inf.Text != extractJSON {
 		t.Errorf("extraction %+v, want the whole JSON extracted", inf)
 	}
 }
 
 func TestRunExtractionRefusal(t *testing.T) {
 	e := aitest.Serve(t, aitest.Routes{
-		ChatCompletions: extractRoute(t, plainText, aitest.ChatReply{Refusal: extractRefuse, PromptTokens: 20, CompletionTokens: 4}),
-		Embeddings:      embedAll,
+		ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ChatReply{Refusal: extractRefuse, PromptTokens: 20, CompletionTokens: 4}),
+		Embeddings:      pipelinetest.EmbedAll,
 	})
-	cfg := extractConfig(t, e, nil)
+	cfg := pipelinetest.ExtractConfig(t, e, nil)
 	p := extractPipeline(t, cfg)
-	o := runText(t, p, extracting(false))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := runText(t, p, pipelinetest.Extracting(false))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	if inf := oneExtraction(t, o, childPart, plainText); inf.Outcome != docinfer.OutcomeRefused || inf.Reason != extractRefuse ||
+	if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); inf.Outcome != docinfer.OutcomeRefused || inf.Reason != extractRefuse ||
 		inf.Text != "" || inf.TextSHA256 != "" || inf.Held {
 		t.Errorf("extraction %+v, want refused for the refusal's text", inf)
 	}
-	if h := heldExtraction(t, cfg.Cache, plainText); h == nil || !reflect.DeepEqual(*h, docinfer.Held{Refused: extractRefuse}) {
+	if h := heldExtraction(t, cfg.Cache, pipelinetest.PlainText); h == nil || !reflect.DeepEqual(*h, docinfer.Held{Refused: extractRefuse}) {
 		t.Errorf("held %+v, want the refusal", h)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Refused: 1, Requests: 1}, docinfer.Usage{Input: 20, Output: 4})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Refused: 1, Requests: 1}, docinfer.Usage{Input: 20, Output: 4})
 
-	o = runText(t, p, extracting(false))
-	if inf := oneExtraction(t, o, childPart, plainText); o.err != nil || inf.Outcome != docinfer.OutcomeRefused ||
+	o = runText(t, p, pipelinetest.Extracting(false))
+	if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); o.Err != nil || inf.Outcome != docinfer.OutcomeRefused ||
 		inf.Reason != extractRefuse || !inf.Held {
-		t.Errorf("the second run: %v, extraction %+v; want the held refusal", o.err, inf)
+		t.Errorf("the second run: %v, extraction %+v; want the held refusal", o.Err, inf)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Refused: 1, Held: 1}, docinfer.Usage{})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Refused: 1, Held: 1}, docinfer.Usage{})
 }
 
 func TestRunExtractionIncomplete(t *testing.T) {
-	partial := strings.Join(extractPieces[:2], "")
+	partial := strings.Join(pipelinetest.ExtractPieces[:2], "")
 	e := aitest.Serve(t, aitest.Routes{
-		ChatCompletions: extractRoute(t, plainText, aitest.ChatReply{Chunks: extractPieces[:2], Finish: "length", CompletionTokens: extractTokens}),
-		Embeddings:      embedAll,
+		ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ChatReply{Chunks: pipelinetest.ExtractPieces[:2], Finish: "length", CompletionTokens: pipelinetest.ExtractTokens}),
+		Embeddings:      pipelinetest.EmbedAll,
 	})
-	cfg := extractConfig(t, e, nil)
+	cfg := pipelinetest.ExtractConfig(t, e, nil)
 	p := extractPipeline(t, cfg)
-	o := runText(t, p, extracting(false))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := runText(t, p, pipelinetest.Extracting(false))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	if inf := oneExtraction(t, o, childPart, plainText); inf.Outcome != docinfer.OutcomeIncomplete ||
-		inf.Reason != string(protocol.ReasonMaxOutputTokens) || inf.Text != partial || inf.TextSHA256 != sha(partial) || inf.Held {
+	if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); inf.Outcome != docinfer.OutcomeIncomplete ||
+		inf.Reason != string(protocol.ReasonMaxOutputTokens) || inf.Text != partial || inf.TextSHA256 != pipelinetest.SHA(partial) || inf.Held {
 		t.Errorf("extraction %+v, want incomplete for max_output_tokens, its partial text kept", inf)
 	}
-	if h := heldExtraction(t, cfg.Cache, plainText); h == nil ||
+	if h := heldExtraction(t, cfg.Cache, pipelinetest.PlainText); h == nil ||
 		!reflect.DeepEqual(*h, docinfer.Held{Text: partial, Incomplete: string(protocol.ReasonMaxOutputTokens)}) {
 		t.Errorf("held %+v, want the partial text and its reason", h)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Incomplete: 1, Requests: 1}, docinfer.Usage{Output: extractTokens})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Incomplete: 1, Requests: 1}, docinfer.Usage{Output: pipelinetest.ExtractTokens})
 
-	o = runText(t, p, extracting(false))
-	if inf := oneExtraction(t, o, childPart, plainText); o.err != nil || inf.Outcome != docinfer.OutcomeIncomplete ||
+	o = runText(t, p, pipelinetest.Extracting(false))
+	if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); o.Err != nil || inf.Outcome != docinfer.OutcomeIncomplete ||
 		inf.Text != partial || !inf.Held {
-		t.Errorf("the second run: %v, extraction %+v; want the held partial text", o.err, inf)
+		t.Errorf("the second run: %v, extraction %+v; want the held partial text", o.Err, inf)
 	}
 }
 
-func extractStopped(t *testing.T, o outcome, e *aitest.Endpoint, cache docinfer.Cache) {
+func extractStopped(t *testing.T, o pipelinetest.Outcome, e *aitest.Endpoint, cache docinfer.Cache) {
 	t.Helper()
-	if o.counts != nil || len(extractions(o)) > 0 {
+	if o.Counts != nil || len(pipelinetest.Extractions(o)) > 0 {
 		t.Error("a stopped run yielded an extraction or counts")
 	}
-	if n := chatRequests(e); n > 1 {
+	if n := pipelinetest.ChatRequests(e); n > 1 {
 		t.Errorf("%d extraction requests, want at most the one", n)
 	}
-	if h := heldExtraction(t, cache, plainText); h != nil {
+	if h := heldExtraction(t, cache, pipelinetest.PlainText); h != nil {
 		t.Errorf("a stopped run held %+v", h)
 	}
 }
@@ -410,18 +246,18 @@ func TestRunExtractionBrokenStream(t *testing.T) {
 	for _, final := range []bool{false, true} {
 		t.Run(fmt.Sprintf("final=%t", final), func(t *testing.T) {
 			e := aitest.Serve(t, aitest.Routes{
-				ChatCompletions: extractRoute(t, plainText, aitest.ChatReply{Chunks: extractPieces, BreakAfter: 2}),
-				Embeddings:      embedAll,
+				ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ChatReply{Chunks: pipelinetest.ExtractPieces, BreakAfter: 2}),
+				Embeddings:      pipelinetest.EmbedAll,
 			})
-			cfg := extractConfig(t, e, nil)
-			o := runText(t, extractPipeline(t, cfg), extracting(final))
-			if !errors.Is(o.err, io.ErrUnexpectedEOF) {
-				t.Fatalf("Run over a broken stream: %v, want io.ErrUnexpectedEOF", o.err)
+			cfg := pipelinetest.ExtractConfig(t, e, nil)
+			o := runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(final))
+			if !errors.Is(o.Err, io.ErrUnexpectedEOF) {
+				t.Fatalf("Run over a broken stream: %v, want io.ErrUnexpectedEOF", o.Err)
 			}
-			if docinfer.Permanent(o.err) {
-				t.Errorf("Permanent(%v) is true", o.err)
+			if docinfer.Permanent(o.Err) {
+				t.Errorf("Permanent(%v) is true", o.Err)
 			}
-			if got := deltas(t, o, plainText); !slices.Equal(got, extractPieces[:1]) {
+			if got := pipelinetest.Deltas(t, o, pipelinetest.PlainText); !slices.Equal(got, pipelinetest.ExtractPieces[:1]) {
 				t.Errorf("progress %q, want the first delta's, yielded before the break", got)
 			}
 			extractStopped(t, o, e, cfg.Cache)
@@ -433,22 +269,22 @@ func TestRunExtractionRefusedStatus(t *testing.T) {
 	for _, status := range []int{400, 413, 415, 422} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			e := aitest.Serve(t, aitest.Routes{
-				ChatCompletions: extractRoute(t, plainText, aitest.ErrorReply{Status: status, Message: "text refused"}),
-				Embeddings:      embedAll,
+				ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ErrorReply{Status: status, Message: "text refused"}),
+				Embeddings:      pipelinetest.EmbedAll,
 			})
-			cfg := extractConfig(t, e, nil)
-			o := runText(t, extractPipeline(t, cfg), extracting(false))
-			if o.err != nil {
-				t.Fatalf("Run: %v", o.err)
+			cfg := pipelinetest.ExtractConfig(t, e, nil)
+			o := runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(false))
+			if o.Err != nil {
+				t.Fatalf("Run: %v", o.Err)
 			}
 			want := (&ai.APIError{Status: status, Message: "text refused"}).Error()
-			if inf := oneExtraction(t, o, childPart, plainText); inf.Outcome != docinfer.OutcomeRefused || inf.Reason != want || inf.Held {
+			if inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText); inf.Outcome != docinfer.OutcomeRefused || inf.Reason != want || inf.Held {
 				t.Errorf("extraction %+v, want refused for %q", inf, want)
 			}
-			if h := heldExtraction(t, cfg.Cache, plainText); h == nil || !reflect.DeepEqual(*h, docinfer.Held{Refused: want}) {
+			if h := heldExtraction(t, cfg.Cache, pipelinetest.PlainText); h == nil || !reflect.DeepEqual(*h, docinfer.Held{Refused: want}) {
 				t.Errorf("held %+v, want the refusal", h)
 			}
-			checkExtractionCounts(t, o, docinfer.ExtractionCounts{Refused: 1, Requests: 1}, docinfer.Usage{})
+			pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Refused: 1, Requests: 1}, docinfer.Usage{})
 		})
 	}
 }
@@ -458,16 +294,16 @@ func TestRunExtractionPermanent(t *testing.T) {
 		for _, final := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d final=%t", status, final), func(t *testing.T) {
 				e := aitest.Serve(t, aitest.Routes{
-					ChatCompletions: extractRoute(t, plainText, aitest.ErrorReply{Status: status, Message: "no"}),
-					Embeddings:      embedAll,
+					ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ErrorReply{Status: status, Message: "no"}),
+					Embeddings:      pipelinetest.EmbedAll,
 				})
-				cfg := extractConfig(t, e, nil)
-				o := runText(t, extractPipeline(t, cfg), extracting(final))
-				if apiErr, ok := errors.AsType[*ai.APIError](o.err); !ok || apiErr.Status != status {
-					t.Fatalf("Run: %v, want the %d *ai.APIError", o.err, status)
+				cfg := pipelinetest.ExtractConfig(t, e, nil)
+				o := runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(final))
+				if apiErr, ok := errors.AsType[*ai.APIError](o.Err); !ok || apiErr.Status != status {
+					t.Fatalf("Run: %v, want the %d *ai.APIError", o.Err, status)
 				}
-				if !docinfer.Permanent(o.err) {
-					t.Errorf("Permanent(%v) is false", o.err)
+				if !docinfer.Permanent(o.Err) {
+					t.Errorf("Permanent(%v) is false", o.Err)
 				}
 				extractStopped(t, o, e, cfg.Cache)
 			})
@@ -475,19 +311,19 @@ func TestRunExtractionPermanent(t *testing.T) {
 	}
 	for _, final := range []bool{false, true} {
 		t.Run(fmt.Sprintf("unsupported final=%t", final), func(t *testing.T) {
-			e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
+			e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll})
 			client, err := ai.New(e.URL(), http.DefaultClient, completions.New(completions.Options{
 				RefusedEfforts: []protocol.ReasoningEffort{protocol.ReasoningEffortLow},
 			}), ai.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg := extractConfig(t, e, func(c *docinfer.Config) { c.Extraction.Client = client })
-			o := runText(t, extractPipeline(t, cfg), extracting(final))
-			if !docinfer.Permanent(o.err) {
-				t.Errorf("Run: %v, want a permanent error", o.err)
+			cfg := pipelinetest.ExtractConfig(t, e, func(c *docinfer.Config) { c.Extraction.Client = client })
+			o := runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(final))
+			if !docinfer.Permanent(o.Err) {
+				t.Errorf("Run: %v, want a permanent error", o.Err)
 			}
-			if n := chatRequests(e); n != 0 {
+			if n := pipelinetest.ChatRequests(e); n != 0 {
 				t.Errorf("%d extraction requests, want none sent", n)
 			}
 			extractStopped(t, o, e, cfg.Cache)
@@ -500,20 +336,20 @@ func TestRunExtractionTransient(t *testing.T) {
 		for _, final := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d final=%t", status, final), func(t *testing.T) {
 				e := aitest.Serve(t, aitest.Routes{
-					ChatCompletions: extractRoute(t, plainText, aitest.ErrorReply{Status: status, Message: "later", RetryAfter: "7"}),
-					Embeddings:      embedAll,
+					ChatCompletions: extractRoute(t, pipelinetest.PlainText, aitest.ErrorReply{Status: status, Message: "later", RetryAfter: "7"}),
+					Embeddings:      pipelinetest.EmbedAll,
 				})
-				cfg := extractConfig(t, e, nil)
-				o := runText(t, extractPipeline(t, cfg), extracting(final))
-				apiErr, ok := errors.AsType[*ai.APIError](o.err)
+				cfg := pipelinetest.ExtractConfig(t, e, nil)
+				o := runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(final))
+				apiErr, ok := errors.AsType[*ai.APIError](o.Err)
 				if !ok || apiErr.Status != status {
-					t.Fatalf("Run: %v, want the %d *ai.APIError", o.err, status)
+					t.Fatalf("Run: %v, want the %d *ai.APIError", o.Err, status)
 				}
 				if apiErr.RetryAfter != 7*time.Second {
 					t.Errorf("RetryAfter %v, want 7s", apiErr.RetryAfter)
 				}
-				if docinfer.Permanent(o.err) {
-					t.Errorf("Permanent(%v) is true", o.err)
+				if docinfer.Permanent(o.Err) {
+					t.Errorf("Permanent(%v) is true", o.Err)
 				}
 				extractStopped(t, o, e, cfg.Cache)
 			})
@@ -535,29 +371,29 @@ func TestRunExtractionFailed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			e := aitest.Serve(t, aitest.Routes{ChatCompletions: extractRoute(t, plainText, tc.reply), Embeddings: embedAll})
-			cfg := extractConfig(t, e, nil)
-			o := runText(t, extractPipeline(t, cfg), extracting(false))
-			if o.err == nil || docinfer.Permanent(o.err) || errors.Is(o.err, io.ErrUnexpectedEOF) {
-				t.Fatalf("Run: %v, want an error neither permanent nor a transport failure", o.err)
+			e := aitest.Serve(t, aitest.Routes{ChatCompletions: extractRoute(t, pipelinetest.PlainText, tc.reply), Embeddings: pipelinetest.EmbedAll})
+			cfg := pipelinetest.ExtractConfig(t, e, nil)
+			o := runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(false))
+			if o.Err == nil || docinfer.Permanent(o.Err) || errors.Is(o.Err, io.ErrUnexpectedEOF) {
+				t.Fatalf("Run: %v, want an error neither permanent nor a transport failure", o.Err)
 			}
 			extractStopped(t, o, e, cfg.Cache)
 
-			cfg = extractConfig(t, e, nil)
-			o = runText(t, extractPipeline(t, cfg), extracting(true))
-			if o.err != nil {
-				t.Fatalf("the final Run: %v, want the job to go on", o.err)
+			cfg = pipelinetest.ExtractConfig(t, e, nil)
+			o = runText(t, extractPipeline(t, cfg), pipelinetest.Extracting(true))
+			if o.Err != nil {
+				t.Fatalf("the final Run: %v, want the job to go on", o.Err)
 			}
-			inf := oneExtraction(t, o, childPart, plainText)
+			inf := oneExtraction(t, o, pipelinetest.ChildPart, pipelinetest.PlainText)
 			if inf.Outcome != docinfer.OutcomeFailed || !strings.Contains(inf.Reason, tc.reason) || inf.Held || inf.Text != "" {
 				t.Errorf("extraction %+v, want failed, its reason naming %q", inf, tc.reason)
 			}
-			if h := heldExtraction(t, cfg.Cache, plainText); h != nil {
+			if h := heldExtraction(t, cfg.Cache, pipelinetest.PlainText); h != nil {
 				t.Errorf("a failed extraction was held: %+v", h)
 			}
-			checkExtractionCounts(t, o, docinfer.ExtractionCounts{Failed: 1, Requests: 1}, docinfer.Usage{})
-			if o.counts.Texts != 1 || o.counts.Embedded == 0 {
-				t.Errorf("counts %+v, want the text embedded", o.counts)
+			pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Failed: 1, Requests: 1}, docinfer.Usage{})
+			if o.Counts.Texts != 1 || o.Counts.Embedded == 0 {
+				t.Errorf("counts %+v, want the text embedded", o.Counts)
 			}
 		})
 	}
@@ -567,26 +403,26 @@ func TestRunJoinsExtraction(t *testing.T) {
 	gate := &aitest.Gate{}
 	e := aitest.Serve(t, aitest.Routes{
 		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
-			checkExtractRequest(t, req, plainText)
+			pipelinetest.CheckExtractRequest(t, req, pipelinetest.PlainText)
 			if err := gate.Wait(ctx); err != nil {
 				return aitest.ErrorReply{Status: 503, Message: err.Error()}
 			}
-			return aitest.ChatReply{Chunks: extractPieces, PromptTokens: 20, CompletionTokens: 9}
+			return aitest.ChatReply{Chunks: pipelinetest.ExtractPieces, PromptTokens: 20, CompletionTokens: 9}
 		},
-		Embeddings: embedAll,
+		Embeddings: pipelinetest.EmbedAll,
 	})
-	p := extractPipeline(t, extractConfig(t, e, nil))
+	p := extractPipeline(t, pipelinetest.ExtractConfig(t, e, nil))
 	waits := make(chan struct{}, 64)
 	docinfer.OnWait(p, func() { waits <- struct{}{} })
 	content := dispatch.NewMemoryContent()
-	in := outputInput(t, content, childPart, dispatch.TextOutput, plainText)
+	in := pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText)
 
 	batched := make(chan struct{})
-	leader := make(chan outcome, 1)
+	leader := make(chan pipelinetest.Outcome, 1)
 	go func() {
 		var once sync.Once
 		results := func(yield func(docinfer.Result, error) bool) {
-			for r, err := range p.Run(t.Context(), content, seq(in), extracting(false)) {
+			for r, err := range p.Run(t.Context(), content, pipelinetest.Seq(in), pipelinetest.Extracting(false)) {
 				if r.Batch != nil {
 					once.Do(func() { close(batched) })
 				}
@@ -595,112 +431,32 @@ func TestRunJoinsExtraction(t *testing.T) {
 				}
 			}
 		}
-		leader <- collect(t, results)
+		leader <- pipelinetest.Collect(t, results)
 	}()
 	gate.Await(t, 1)
-	receive(t, batched, "batch from the leader")
-	waiter := startRun(t, p, content, in, extracting(false))
+	pipelinetest.Receive(t, batched, "batch from the leader")
+	waiter := startRun(t, p, content, in, pipelinetest.Extracting(false))
 	awaitWaiters(t, waits, 1)
 	gate.Open()
 
-	lo, wo := receive(t, leader, "outcome of the leader"), waiter.outcome(t)
-	for _, o := range []outcome{lo, wo} {
-		if o.err != nil {
-			t.Fatal(o.err)
+	lo, wo := pipelinetest.Receive(t, leader, "outcome of the leader"), waiter.outcome(t)
+	for _, o := range []pipelinetest.Outcome{lo, wo} {
+		if o.Err != nil {
+			t.Fatal(o.Err)
 		}
 	}
-	if n := chatRequests(e); n != 1 {
+	if n := pipelinetest.ChatRequests(e); n != 1 {
 		t.Errorf("%d extraction requests, want 1", n)
 	}
-	if inf := oneExtraction(t, lo, childPart, plainText); inf.Held || inf.Text != extractJSON {
+	if inf := oneExtraction(t, lo, pipelinetest.ChildPart, pipelinetest.PlainText); inf.Held || inf.Text != extractJSON {
 		t.Errorf("the leader's extraction %+v, want made", inf)
 	}
-	if inf := oneExtraction(t, wo, childPart, plainText); !inf.Held || inf.Text != extractJSON || inf.Usage != (docinfer.Usage{}) {
+	if inf := oneExtraction(t, wo, pipelinetest.ChildPart, pipelinetest.PlainText); !inf.Held || inf.Text != extractJSON || inf.Usage != (docinfer.Usage{}) {
 		t.Errorf("the waiter's extraction %+v, want held, with no usage", inf)
 	}
-	if len(wo.progress) != 0 {
-		t.Errorf("the waiter yielded progress %+v", wo.progress)
+	if len(wo.Progress) != 0 {
+		t.Errorf("the waiter yielded progress %+v", wo.Progress)
 	}
-	checkExtractionCounts(t, lo, docinfer.ExtractionCounts{Extracted: 1, Requests: 1}, docinfer.Usage{Input: 20, Output: 9})
-	checkExtractionCounts(t, wo, docinfer.ExtractionCounts{Extracted: 1, Held: 1}, docinfer.Usage{})
-}
-
-func unpulled(t *testing.T) iter.Seq2[docinfer.Input, error] {
-	return func(func(docinfer.Input, error) bool) {
-		t.Error("Run pulled an input")
-	}
-}
-
-func TestRunRefusesExtract(t *testing.T) {
-	cases := []struct {
-		name    string
-		extract docinfer.Extract
-	}{
-		{"no name", docinfer.Extract{Prompt: extractPrompt, Schema: extractSchema}},
-		{"name with a space", docinfer.Extract{Name: "invoice total", Prompt: extractPrompt, Schema: extractSchema}},
-		{"name too long", docinfer.Extract{Name: strings.Repeat("n", 65), Prompt: extractPrompt, Schema: extractSchema}},
-		{"no prompt", docinfer.Extract{Name: extractName, Schema: extractSchema}},
-		{"prompt not UTF-8", docinfer.Extract{Name: extractName, Prompt: "total \xff", Schema: extractSchema}},
-		{"no schema", docinfer.Extract{Name: extractName, Prompt: extractPrompt}},
-		{"schema not an object", docinfer.Extract{Name: extractName, Prompt: extractPrompt, Schema: jsontext.Value(`["total"]`)}},
-		{"schema not JSON", docinfer.Extract{Name: extractName, Prompt: extractPrompt, Schema: jsontext.Value(`{"type":`)}},
-		{"schema of duplicate members", docinfer.Extract{Name: extractName, Prompt: extractPrompt,
-			Schema: jsontext.Value(`{"type":"object","type":"string"}`)}},
-	}
-	for _, tc := range cases {
-		for scope, opts := range scopedOptions(&tc.extract) {
-			t.Run(scope+"/"+tc.name, func(t *testing.T) {
-				e := aitest.Serve(t, aitest.Routes{})
-				p := newPipeline(t, extractConfig(t, e, nil))
-				o := collect(t, p.Run(t.Context(), dispatch.NewMemoryContent(), unpulled(t), opts))
-				if !errors.Is(o.err, docinfer.ErrRequest) || !docinfer.Permanent(o.err) || !strings.Contains(o.err.Error(), scope) {
-					t.Errorf("Run: %v, want a permanent error matching ErrRequest naming %s", o.err, scope)
-				}
-				if o.results != 1 || len(e.Requests()) != 0 {
-					t.Errorf("%d results, %d requests; want the error alone, nothing asked", o.results, len(e.Requests()))
-				}
-			})
-		}
-	}
-	for _, name := range []string{"n", strings.Repeat("n-_9", 16)} {
-		x := docinfer.Extract{Name: name, Prompt: extractPrompt, Schema: extractSchema}
-		e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
-		p := newPipeline(t, extractConfig(t, e, nil))
-		if o := collect(t, p.Run(t.Context(), dispatch.NewMemoryContent(), seq(metadataInput()), docinfer.Options{Extract: &x})); o.err != nil {
-			t.Errorf("Run with the name %q: %v", name, o.err)
-		}
-	}
-}
-
-func TestRunExtractionNotConfigured(t *testing.T) {
-	for scope, opts := range scopedOptions(new(theExtract)) {
-		t.Run(scope, func(t *testing.T) {
-			e := aitest.Serve(t, aitest.Routes{})
-			p := newPipeline(t, runConfig(t, e, nil))
-			o := collect(t, p.Run(t.Context(), dispatch.NewMemoryContent(), unpulled(t), opts))
-			if o.err == nil || !docinfer.Permanent(o.err) || !strings.Contains(o.err.Error(), "Config.Extraction") {
-				t.Errorf("Run: %v, want a permanent error naming Config.Extraction", o.err)
-			}
-			if o.results != 1 || len(e.Requests()) != 0 {
-				t.Errorf("%d results, %d requests; want the error alone, nothing asked", o.results, len(e.Requests()))
-			}
-		})
-	}
-}
-
-func TestRunAcceptsDocumentAndTimeline(t *testing.T) {
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll})
-	p := newPipeline(t, extractConfig(t, e, nil))
-	opts := docinfer.Options{Document: new(theExtract), Timeline: new(theExtract)}
-	if o := collect(t, p.Run(t.Context(), dispatch.NewMemoryContent(), seq(metadataInput()), opts)); o.err != nil {
-		t.Errorf("Run with Document and Timeline: %v", o.err)
-	}
-}
-
-func scopedOptions(e *docinfer.Extract) map[string]docinfer.Options {
-	return map[string]docinfer.Options{
-		"Extract":  {Extract: e},
-		"Document": {Document: e},
-		"Timeline": {Timeline: e},
-	}
+	pipelinetest.CheckExtractionCounts(t, lo, docinfer.ExtractionCounts{Extracted: 1, Requests: 1}, docinfer.Usage{Input: 20, Output: 9})
+	pipelinetest.CheckExtractionCounts(t, wo, docinfer.ExtractionCounts{Extracted: 1, Held: 1}, docinfer.Usage{})
 }

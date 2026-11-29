@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai/aitest"
 )
@@ -129,9 +130,9 @@ func (s *sentImages) serve(t *testing.T) *aitest.Endpoint {
 					s.sent = append(s.sent, img.Data)
 				}
 			}
-			return aitest.ChatReply{Text: description}
+			return aitest.ChatReply{Text: pipelinetest.Description}
 		},
-		Embeddings: embedAll,
+		Embeddings: pipelinetest.EmbedAll,
 	})
 }
 
@@ -148,13 +149,13 @@ func (s *sentImages) one(t *testing.T) []byte {
 func describeImage(t *testing.T, data []byte, mediaType string, maxPixels int) []byte {
 	t.Helper()
 	var s sentImages
-	cfg := visionConfig(t, s.serve(t), nil, func(c *docinfer.Config) { c.Vision.MaxPixels = maxPixels })
+	cfg := pipelinetest.VisionConfig(t, s.serve(t), nil, func(c *docinfer.Config) { c.Vision.MaxPixels = maxPixels })
 	content := dispatch.NewMemoryContent()
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content, seq(imageInput(t, content, data, mediaType)), docinfer.Options{}))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content, pipelinetest.Seq(pipelinetest.ImageInput(t, content, data, mediaType)), docinfer.Options{}))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	values, err := cfg.Cache.Get(t.Context(), docinfer.Key(cfg.Vision.Identity(), sha(string(data))))
+	values, err := cfg.Cache.Get(t.Context(), docinfer.Key(cfg.Vision.Identity(), pipelinetest.SHA(string(data))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestRunSendsImageAsIs(t *testing.T) {
 	}{
 		{"within the bound", oversized, "image/png", 300 * 200},
 		{"with no bound", oversized, "image/png", 0},
-		{"undecodable", imageBytes, imageType, 1},
+		{"undecodable", pipelinetest.ImageBytes, pipelinetest.ImageType, 1},
 		{"a GIF", encoded(t, "gif", picture(300, 200)), "image/gif", 1},
 	}
 	for _, tc := range cases {
@@ -208,7 +209,7 @@ func TestRunSendsImageAsIs(t *testing.T) {
 func TestMaxPixelsKeys(t *testing.T) {
 	seen := map[string]int{}
 	for _, maxPixels := range []int{0, 1, 2580480} {
-		k := docinfer.Key(docinfer.Vision{Model: "m", Served: "s", MaxTokens: 1, MaxPixels: maxPixels}.Identity(), sha("content"))
+		k := docinfer.Key(docinfer.Vision{Model: "m", Served: "s", MaxTokens: 1, MaxPixels: maxPixels}.Identity(), pipelinetest.SHA("content"))
 		if prior, ok := seen[k]; ok {
 			t.Errorf("MaxPixels %d keys the same as %d", maxPixels, prior)
 		}

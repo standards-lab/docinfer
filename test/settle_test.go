@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
@@ -25,7 +26,7 @@ func settleEndpoint(t *testing.T, said map[string]string, replies map[string]ait
 			if r, ok := replies["image"]; ok {
 				return r
 			}
-			return aitest.ChatReply{Text: description, PromptTokens: 7, CompletionTokens: 3}
+			return aitest.ChatReply{Text: pipelinetest.Description, PromptTokens: 7, CompletionTokens: 3}
 		},
 		Transcriptions: func(_ context.Context, req aitest.TranscriptionRequest) aitest.Reply {
 			clip := string(req.File)
@@ -39,48 +40,48 @@ func settleEndpoint(t *testing.T, said map[string]string, replies map[string]ait
 			}
 			return aitest.TranscriptionReply{Text: text, InputTokens: 5, OutputTokens: 2}
 		},
-		Embeddings: embedAll,
+		Embeddings: pipelinetest.EmbedAll,
 	})
 }
 
 func settleConfig(t *testing.T, e *aitest.Endpoint, edit func(*docinfer.Config)) docinfer.Config {
 	t.Helper()
-	client := newClient(t, e.URL(), ai.TranscribeRoute)
-	return extractConfig(t, e, func(c *docinfer.Config) {
-		c.Vision = &docinfer.Vision{Client: client, Model: visionModel, Served: visionServed, MaxTokens: visionTokens}
-		c.Transcription = &docinfer.Transcription{Client: client, Model: transcriptionModel, Served: transcriptionServed}
+	client := pipelinetest.NewClient(t, e.URL(), ai.TranscribeRoute)
+	return pipelinetest.ExtractConfig(t, e, func(c *docinfer.Config) {
+		c.Vision = &docinfer.Vision{Client: client, Model: pipelinetest.VisionModel, Served: pipelinetest.VisionServed, MaxTokens: pipelinetest.VisionTokens}
+		c.Transcription = &docinfer.Transcription{Client: client, Model: pipelinetest.TranscriptionModel, Served: pipelinetest.TranscriptionServed}
 		if edit != nil {
 			edit(c)
 		}
 	})
 }
 
-func saying(windows ...win) map[string]string {
+func saying(windows ...pipelinetest.Win) map[string]string {
 	said := map[string]string{}
 	for _, w := range windows {
-		said[w.clip] = w.said
+		said[w.Clip] = w.Said
 	}
 	return said
 }
 
-func settlesAfter(t *testing.T, o outcome) []int {
+func settlesAfter(t *testing.T, o pipelinetest.Outcome) []int {
 	t.Helper()
 	var (
-		d                derivation
+		d                pipelinetest.Derivation
 		echoAt, settleAt = map[int]int{}, map[int]int{}
 		last             = map[int]int{}
 		n                int
 	)
-	for i, r := range o.all {
+	for i, r := range o.All {
 		switch {
 		case r.Input != nil:
-			d.echo(n, *r.Input)
+			d.Echo(n, *r.Input)
 			echoAt[n] = i
 			n++
 		case r.Settled != nil:
 			settleAt[*r.Settled] = i
 		default:
-			_, positions := d.derived(r)
+			_, positions := d.Derived(r)
 			for _, p := range positions {
 				last[p] = i
 			}
@@ -111,19 +112,19 @@ func TestRunSettlesEveryInput(t *testing.T) {
 	pass := passThrough()
 	inputs := []docinfer.Input{
 		pass[0],
-		outputInput(t, content, childPart, dispatch.TextOutput, plainText),
-		windowInput(t, content, win0),
-		outputInput(t, content, childPart, dispatch.MarkdownOutput, markdown),
-		imageInput(t, content, imageBytes, imageType),
+		pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText),
+		pipelinetest.WindowInput(t, content, win0),
+		pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.MarkdownOutput, pipelinetest.Markdown),
+		pipelinetest.ImageInput(t, content, pipelinetest.ImageBytes, pipelinetest.ImageType),
 		pass[1],
 		planInput(t, content, dispatch.MediaAudioPlan, 3),
-		windowInput(t, content, win1),
+		pipelinetest.WindowInput(t, content, win1),
 		planInput(t, content, dispatch.MediaVideoPlan, 1),
-		windowInput(t, content, win2),
-		metadataInput(),
+		pipelinetest.WindowInput(t, content, win2),
+		pipelinetest.MetadataInput(),
 		pass[2],
 	}
-	o := collect(t, newPipeline(t, settleConfig(t, e, nil)).Run(t.Context(), content, seq(inputs...), extracting(false)))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, settleConfig(t, e, nil)).Run(t.Context(), content, pipelinetest.Seq(inputs...), pipelinetest.Extracting(false)))
 	echoes(t, o, inputs)
 	if none, want := settlesAfter(t, o), []int{0, 5, 8, 11}; !slices.Equal(none, want) {
 		t.Errorf("inputs %v had no derived results, want %v", none, want)
@@ -133,9 +134,9 @@ func TestRunSettlesEveryInput(t *testing.T) {
 	}
 }
 
-func capabilities(o outcome) map[docinfer.Capability]int {
+func capabilities(o pipelinetest.Outcome) map[docinfer.Capability]int {
 	kinds := map[docinfer.Capability]int{}
-	for _, inf := range o.inferences {
+	for _, inf := range o.Inferences {
 		kinds[inf.Capability]++
 	}
 	return kinds
@@ -143,26 +144,26 @@ func capabilities(o outcome) map[docinfer.Capability]int {
 
 func TestRunWindowGroupSettles(t *testing.T) {
 	open1 := win1
-	open1.after = ""
+	open1.After = ""
 	cases := []struct {
 		name   string
 		inputs func(content *dispatch.MemoryContent) []docinfer.Input
 		before bool
 	}{
 		{"plan count", func(c *dispatch.MemoryContent) []docinfer.Input {
-			return []docinfer.Input{windowInput(t, c, win0), planInput(t, c, dispatch.MediaAudioPlan, 2), windowInput(t, c, win1)}
+			return []docinfer.Input{pipelinetest.WindowInput(t, c, win0), planInput(t, c, dispatch.MediaAudioPlan, 2), pipelinetest.WindowInput(t, c, win1)}
 		}, true},
 		{"last window", func(c *dispatch.MemoryContent) []docinfer.Input {
-			return []docinfer.Input{windowInput(t, c, win0), windowInput(t, c, open1)}
+			return []docinfer.Input{pipelinetest.WindowInput(t, c, win0), pipelinetest.WindowInput(t, c, open1)}
 		}, true},
 		{"end of inputs", func(c *dispatch.MemoryContent) []docinfer.Input {
-			return []docinfer.Input{windowInput(t, c, win0), windowInput(t, c, win1)}
+			return []docinfer.Input{pipelinetest.WindowInput(t, c, win0), pipelinetest.WindowInput(t, c, win1)}
 		}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := settleEndpoint(t, saying(win0, win1), nil)
-			p := newPipeline(t, settleConfig(t, e, nil))
+			p := pipelinetest.NewPipeline(t, settleConfig(t, e, nil))
 			content := dispatch.NewMemoryContent()
 			inputs := tc.inputs(content)
 			release := make(chan struct{})
@@ -171,28 +172,28 @@ func TestRunWindowGroupSettles(t *testing.T) {
 			if !tc.before {
 				stream = endsFlagged(&ended, inputs...)
 			}
-			results := settling(p.Run(t.Context(), content, stream, extracting(false)), len(inputs), release, func() {
+			results := settling(p.Run(t.Context(), content, stream, pipelinetest.Extracting(false)), len(inputs), release, func() {
 				if !tc.before && !ended.Load() {
 					t.Error("the group settled before the inputs ended")
 				}
 			})
-			o := collect(t, results)
+			o := pipelinetest.Collect(t, results)
 			if late.Load() {
 				t.Error("the group didn't settle until the inputs ended")
 			}
 			if none := settlesAfter(t, o); len(none) != 0 {
 				t.Errorf("inputs %v had no derived results, want each the group's", none)
 			}
-			if kinds := capabilities(o); kinds[docinfer.CapabilityTranscription] != 1 || kinds[docinfer.CapabilityExtraction] != 1 || len(o.batches) == 0 {
-				t.Errorf("inferences by capability %v and %d batches, want a transcript, its extraction, and its batches", kinds, len(o.batches))
+			if kinds := capabilities(o); kinds[docinfer.CapabilityTranscription] != 1 || kinds[docinfer.CapabilityExtraction] != 1 || len(o.Batches) == 0 {
+				t.Errorf("inferences by capability %v and %d batches, want a transcript, its extraction, and its batches", kinds, len(o.Batches))
 			}
-			first := slices.IndexFunc(o.all, func(r docinfer.Result) bool { return r.Settled != nil })
-			if first < 0 || first+len(inputs) > len(o.all) {
-				t.Fatalf("settlements from result %d of %d, want the group's %d", first, len(o.all), len(inputs))
+			first := slices.IndexFunc(o.All, func(r docinfer.Result) bool { return r.Settled != nil })
+			if first < 0 || first+len(inputs) > len(o.All) {
+				t.Fatalf("settlements from result %d of %d, want the group's %d", first, len(o.All), len(inputs))
 			}
 			for i := first; i < first+len(inputs); i++ {
-				if o.all[i].Settled == nil {
-					t.Errorf("result %d is %+v, between the group's settlements", i, o.all[i])
+				if o.All[i].Settled == nil {
+					t.Errorf("result %d is %+v, between the group's settlements", i, o.All[i])
 				}
 			}
 		})
@@ -229,34 +230,34 @@ func settling(results iter.Seq2[docinfer.Result, error], n int, release chan str
 }
 
 func TestRunSettlesFailures(t *testing.T) {
-	refused := win{index: 1, clip: "clip refused", after: "18-20", before: "8-10"}
-	failed := win{index: 2, clip: "clip failed", before: "18-20", after: "28-30"}
+	refused := pipelinetest.Win{Index: 1, Clip: "clip refused", After: "18-20", Before: "8-10"}
+	failed := pipelinetest.Win{Index: 2, Clip: "clip failed", Before: "18-20", After: "28-30"}
 	e := settleEndpoint(t, saying(win0), map[string]aitest.Reply{
-		refused.clip: aitest.ErrorReply{Status: 400, Message: "clip refused"},
-		failed.clip:  aitest.ErrorReply{Status: 500, Message: "broke"},
+		refused.Clip: aitest.ErrorReply{Status: 400, Message: "clip refused"},
+		failed.Clip:  aitest.ErrorReply{Status: 500, Message: "broke"},
 		"image":      aitest.ErrorReply{Status: 500, Message: "broke"},
 	})
 	content := dispatch.NewMemoryContent()
 	inputs := []docinfer.Input{
 		planInput(t, content, dispatch.MediaAudioPlan, 4),
-		windowInput(t, content, win0),
-		imageInput(t, content, imageBytes, imageType),
-		windowInput(t, content, refused),
-		windowInput(t, content, failed),
-		outputInput(t, content, childPart, dispatch.TextOutput, plainText),
+		pipelinetest.WindowInput(t, content, win0),
+		pipelinetest.ImageInput(t, content, pipelinetest.ImageBytes, pipelinetest.ImageType),
+		pipelinetest.WindowInput(t, content, refused),
+		pipelinetest.WindowInput(t, content, failed),
+		pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, pipelinetest.PlainText),
 	}
-	o := collect(t, newPipeline(t, settleConfig(t, e, nil)).Run(t.Context(), content, seq(inputs...), extracting(true)))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, settleConfig(t, e, nil)).Run(t.Context(), content, pipelinetest.Seq(inputs...), pipelinetest.Extracting(true)))
 	echoes(t, o, inputs)
 	if none := settlesAfter(t, o); len(none) != 0 {
 		t.Errorf("inputs %v had no derived results, want each its own", none)
 	}
 	var tr, img *docinfer.Inference
-	for i, inf := range o.inferences {
+	for i, inf := range o.Inferences {
 		switch inf.Capability {
 		case docinfer.CapabilityTranscription:
-			tr = &o.inferences[i]
+			tr = &o.Inferences[i]
 		case docinfer.CapabilityVision:
-			img = &o.inferences[i]
+			img = &o.Inferences[i]
 		}
 	}
 	if tr == nil || tr.Outcome != docinfer.OutcomeFailed || !slices.Equal(tr.Failed, []int{1, 2, 3}) {
@@ -272,18 +273,18 @@ func TestRunSettlesOnce(t *testing.T) {
 	content := dispatch.NewMemoryContent()
 	var inputs []docinfer.Input
 	for g := range 3 {
-		part := audioPart
+		part := pipelinetest.AudioPart
 		part.ID = fmt.Sprintf("/talk%d.mp3", g)
 		var group []docinfer.Input
 		for i := range 2 {
-			w := win{index: i, clip: fmt.Sprintf("part %d clip %d", g, i), said: fmt.Sprintf("part %d window %d says a few words", g, i)}
+			w := pipelinetest.Win{Index: i, Clip: fmt.Sprintf("part %d clip %d", g, i), Said: fmt.Sprintf("part %d window %d says a few words", g, i)}
 			if i == 0 {
-				w.after = "8-10"
+				w.After = "8-10"
 			} else {
-				w.before = "8-10"
+				w.Before = "8-10"
 			}
-			said[w.clip] = w.said
-			group = append(group, windowInput(t, content, w))
+			said[w.Clip] = w.Said
+			group = append(group, pipelinetest.WindowInput(t, content, w))
 		}
 		if g != 1 {
 			group = append(group, planInput(t, content, dispatch.MediaAudioPlan, 2))
@@ -292,23 +293,23 @@ func TestRunSettlesOnce(t *testing.T) {
 			in.Event.Part = part
 			inputs = append(inputs,
 				in,
-				outputInput(t, content, childPart, dispatch.TextOutput, fmt.Sprintf("Text %d of part %d, of a few words.", len(inputs), g)),
+				pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, fmt.Sprintf("Text %d of part %d, of a few words.", len(inputs), g)),
 				passThrough()[len(inputs)%3],
-				imageInput(t, content, fmt.Appendf(nil, "image %d", len(inputs)), imageType),
-				metadataInput(),
+				pipelinetest.ImageInput(t, content, fmt.Appendf(nil, "image %d", len(inputs)), pipelinetest.ImageType),
+				pipelinetest.MetadataInput(),
 			)
 		}
 	}
 	e := settleEndpoint(t, said, nil)
-	p := newPipeline(t, settleConfig(t, e, func(c *docinfer.Config) {
+	p := pipelinetest.NewPipeline(t, settleConfig(t, e, func(c *docinfer.Config) {
 		c.Pending = 2
 		c.EmbedBatch = 1
 	}))
 	for range 5 {
-		o := collect(t, p.Run(t.Context(), content, seq(inputs...), docinfer.Options{}))
+		o := pipelinetest.Collect(t, p.Run(t.Context(), content, pipelinetest.Seq(inputs...), docinfer.Options{}))
 		echoes(t, o, inputs)
-		if len(o.settled) != len(inputs) {
-			t.Errorf("%d settlements, want one for each of the %d inputs", len(o.settled), len(inputs))
+		if len(o.Settled) != len(inputs) {
+			t.Errorf("%d settlements, want one for each of the %d inputs", len(o.Settled), len(inputs))
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/chunk"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
@@ -48,11 +49,11 @@ func countByWords(req aitest.TokenizeRequest) aitest.Reply {
 func tokenizeConfig(t *testing.T, e *aitest.Endpoint, bound int) docinfer.Config {
 	t.Helper()
 	client := profiledClient(t, e.URL(), conventions(passage, queryPrefix))
-	return runConfig(t, e, func(c *docinfer.Config) {
+	return pipelinetest.RunConfig(t, e, func(c *docinfer.Config) {
 		c.Embeddings.Client = client
 		c.Chunker.Bound = bound
 		c.Chunker.Count = func(ctx context.Context, text string) (int, error) {
-			tokens, err := client.Tokenize(ctx, &ai.TokenizeRequest{Model: embeddingModel, Text: text, InputType: ai.InputDocument})
+			tokens, err := client.Tokenize(ctx, &ai.TokenizeRequest{Model: pipelinetest.EmbeddingModel, Text: text, InputType: ai.InputDocument})
 			if err != nil {
 				return 0, err
 			}
@@ -68,21 +69,21 @@ func TestRunChunksByTheHostsCount(t *testing.T) {
 	const bound = 10
 	cfg := tokenizeConfig(t, e, bound)
 	content := dispatch.NewMemoryContent()
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content,
-		seq(outputInput(t, content, childPart, dispatch.TextOutput, countedText)), docinfer.Options{}))
-	if o.err != nil {
-		t.Fatalf("Run: %v", o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content,
+		pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, countedText)), docinfer.Options{}))
+	if o.Err != nil {
+		t.Fatalf("Run: %v", o.Err)
 	}
 	asked := counts.all()
 	if len(asked) == 0 {
 		t.Fatal("Run asked the tokenize route for no count")
 	}
 	for _, req := range asked {
-		if req.Model != embeddingModel || !req.AddSpecialTokens || !strings.HasPrefix(req.Prompt, "passage: ") {
+		if req.Model != pipelinetest.EmbeddingModel || !req.AddSpecialTokens || !strings.HasPrefix(req.Prompt, "passage: ") {
 			t.Errorf("a tokenize request %+v, want the embeddings model, special tokens, and the document prefix", req)
 		}
 	}
-	chunks := o.chunks()
+	chunks := o.Chunks()
 	if len(chunks) < 2 {
 		t.Fatalf("%d chunks, want the text cut by its count", len(chunks))
 	}
@@ -93,14 +94,14 @@ func TestRunChunksByTheHostsCount(t *testing.T) {
 		}
 	}
 	for _, c := range chunks {
-		if n := wordTokens("passage: " + c.chunk.Text); n > bound {
-			t.Errorf("chunk %q measures %d tokens, over the bound %d", c.chunk.Text, n, bound)
+		if n := wordTokens("passage: " + c.Chunk.Text); n > bound {
+			t.Errorf("chunk %q measures %d tokens, over the bound %d", c.Chunk.Text, n, bound)
 		}
-		if c.chunk.Vector == "" || !embedded["passage: "+c.chunk.Text] {
-			t.Errorf("chunk %q wasn't embedded", c.chunk.Text)
+		if c.Chunk.Vector == "" || !embedded["passage: "+c.Chunk.Text] {
+			t.Errorf("chunk %q wasn't embedded", c.Chunk.Text)
 		}
-		if countedText[c.chunk.Span.Start:c.chunk.Span.End] != c.chunk.Text {
-			t.Errorf("chunk %q isn't its span's text", c.chunk.Text)
+		if countedText[c.Chunk.Span.Start:c.Chunk.Span.End] != c.Chunk.Text {
+			t.Errorf("chunk %q isn't its span's text", c.Chunk.Text)
 		}
 	}
 }
@@ -126,17 +127,17 @@ func TestRunChunkCountFailure(t *testing.T) {
 			e := aitest.Serve(t, aitest.Routes{Embeddings: embeds.route, Tokenize: counts.route})
 			cfg := tokenizeConfig(t, e, 10)
 			content := dispatch.NewMemoryContent()
-			o := collect(t, newPipeline(t, cfg).Run(t.Context(), content,
-				seq(outputInput(t, content, childPart, dispatch.TextOutput, countedText)), docinfer.Options{Final: tc.final}))
-			apiErr, ok := errors.AsType[*ai.APIError](o.err)
-			if !ok || apiErr.Status != tc.status || !strings.Contains(o.err.Error(), "chunk part") {
-				t.Fatalf("Run: %v, want the count's %d, wrapped as the part's chunking", o.err, tc.status)
+			o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content,
+				pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, countedText)), docinfer.Options{Final: tc.final}))
+			apiErr, ok := errors.AsType[*ai.APIError](o.Err)
+			if !ok || apiErr.Status != tc.status || !strings.Contains(o.Err.Error(), "chunk part") {
+				t.Fatalf("Run: %v, want the count's %d, wrapped as the part's chunking", o.Err, tc.status)
 			}
-			if got := docinfer.Permanent(o.err); got != tc.permanent {
+			if got := docinfer.Permanent(o.Err); got != tc.permanent {
 				t.Errorf("Permanent = %t, want %t", got, tc.permanent)
 			}
-			if len(o.chunks()) != 0 || len(embeds.all()) != 0 {
-				t.Errorf("%d chunks yielded and %d embeddings asked, want none", len(o.chunks()), len(embeds.all()))
+			if len(o.Chunks()) != 0 || len(embeds.all()) != 0 {
+				t.Errorf("%d chunks yielded and %d embeddings asked, want none", len(o.Chunks()), len(embeds.all()))
 			}
 		})
 	}
@@ -144,13 +145,13 @@ func TestRunChunkCountFailure(t *testing.T) {
 
 func TestRunBoundBelowACharacter(t *testing.T) {
 	counts := tokenizeRequests{reply: countByWords}
-	e := aitest.Serve(t, aitest.Routes{Embeddings: embedAll, Tokenize: counts.route})
+	e := aitest.Serve(t, aitest.Routes{Embeddings: pipelinetest.EmbedAll, Tokenize: counts.route})
 	cfg := tokenizeConfig(t, e, 3)
 	content := dispatch.NewMemoryContent()
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content,
-		seq(outputInput(t, content, childPart, dispatch.TextOutput, countedText)), docinfer.Options{}))
-	if !errors.Is(o.err, chunk.ErrRequest) || !docinfer.Permanent(o.err) {
-		t.Errorf("Run with every character over the bound: %v, Permanent %t; want chunk.ErrRequest, permanent", o.err, docinfer.Permanent(o.err))
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content,
+		pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, countedText)), docinfer.Options{}))
+	if !errors.Is(o.Err, chunk.ErrRequest) || !docinfer.Permanent(o.Err) {
+		t.Errorf("Run with every character over the bound: %v, Permanent %t; want chunk.ErrRequest, permanent", o.Err, docinfer.Permanent(o.Err))
 	}
 }
 
@@ -185,12 +186,12 @@ func TestRunChunksWithinTheRunes(t *testing.T) {
 	cfg := tokenizeConfig(t, e, bound)
 	cfg.Chunker.Runes = limit - utf8.RuneCountInString(passage.Prefix)
 	content := dispatch.NewMemoryContent()
-	o := collect(t, newPipeline(t, cfg).Run(t.Context(), content,
-		seq(outputInput(t, content, childPart, dispatch.TextOutput, text)), docinfer.Options{}))
-	if o.err != nil {
-		t.Fatalf("Run: %v", o.err)
+	o := pipelinetest.Collect(t, pipelinetest.NewPipeline(t, cfg).Run(t.Context(), content,
+		pipelinetest.Seq(pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, text)), docinfer.Options{}))
+	if o.Err != nil {
+		t.Fatalf("Run: %v", o.Err)
 	}
-	chunks := o.chunks()
+	chunks := o.Chunks()
 	if len(chunks) < 2 {
 		t.Fatalf("%d chunks, want the text cut by its runes", len(chunks))
 	}
@@ -201,14 +202,14 @@ func TestRunChunksWithinTheRunes(t *testing.T) {
 		}
 	}
 	for _, c := range chunks {
-		if n := utf8.RuneCountInString(c.chunk.Text); n > cfg.Chunker.Runes {
+		if n := utf8.RuneCountInString(c.Chunk.Text); n > cfg.Chunker.Runes {
 			t.Errorf("a chunk holds %d runes, over the bound %d", n, cfg.Chunker.Runes)
 		}
-		if c.chunk.Vector == "" || !embedded["passage: "+c.chunk.Text] {
-			t.Errorf("chunk at %v wasn't embedded", c.chunk.Span)
+		if c.Chunk.Vector == "" || !embedded["passage: "+c.Chunk.Text] {
+			t.Errorf("chunk at %v wasn't embedded", c.Chunk.Span)
 		}
-		if text[c.chunk.Span.Start:c.chunk.Span.End] != c.chunk.Text {
-			t.Errorf("chunk at %v isn't its span's text", c.chunk.Span)
+		if text[c.Chunk.Span.Start:c.Chunk.Span.End] != c.Chunk.Text {
+			t.Errorf("chunk at %v isn't its span's text", c.Chunk.Span)
 		}
 	}
 }

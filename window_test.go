@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/protocol"
@@ -62,17 +63,17 @@ func (s *windowServer) route(_ context.Context, req aitest.ChatRequest) aitest.R
 	text := req.Messages[len(req.Messages)-1].Text
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if instruction := req.Messages[0].Text; instruction != extractPrompt {
-		if !req.Stream || req.Model != extractModel || req.SchemaName != extractName || len(req.Messages) != 2 || instruction == "" {
+	if instruction := req.Messages[0].Text; instruction != pipelinetest.ExtractPrompt {
+		if !req.Stream || req.Model != pipelinetest.ExtractModel || req.SchemaName != pipelinetest.ExtractName || len(req.Messages) != 2 || instruction == "" {
 			s.t.Errorf("combine request: stream %t, model %q, schema %q, %d messages, instruction %q; "+
 				"want streamed, %q, %q, 2, docinfer's own", req.Stream, req.Model, req.SchemaName, len(req.Messages), instruction,
-				extractModel, extractName)
+				pipelinetest.ExtractModel, pipelinetest.ExtractName)
 		}
 		s.instructions = append(s.instructions, instruction)
 		s.combines = append(s.combines, text)
 		return s.combine(len(s.combines)-1, text)
 	}
-	checkExtractRequest(s.t, req, text)
+	pipelinetest.CheckExtractRequest(s.t, req, text)
 	i := slices.Index(windowParas, text)
 	if i < 0 {
 		s.t.Errorf("window request of %q, none of the paragraphs", text)
@@ -92,23 +93,23 @@ func combineReplies(n int) func(int, string) aitest.Reply {
 
 func combined(k, n int) string { return padded(fmt.Sprintf("c%d", k), n) }
 
-func runWindows(t *testing.T, s *windowServer, bound int, final bool) (outcome, *aitest.Endpoint, docinfer.Config) {
+func runWindows(t *testing.T, s *windowServer, bound int, final bool) (pipelinetest.Outcome, *aitest.Endpoint, docinfer.Config) {
 	t.Helper()
 	s.t = t
-	e := aitest.Serve(t, aitest.Routes{ChatCompletions: s.route, Embeddings: embedAll})
-	cfg := extractConfig(t, e, func(c *docinfer.Config) { c.Extraction.WindowRunes = bound })
+	e := aitest.Serve(t, aitest.Routes{ChatCompletions: s.route, Embeddings: pipelinetest.EmbedAll})
+	cfg := pipelinetest.ExtractConfig(t, e, func(c *docinfer.Config) { c.Extraction.WindowRunes = bound })
 	content := dispatch.NewMemoryContent()
-	o := collect(t, extractPipeline(t, cfg).Run(t.Context(), content,
-		seq(metadataInput(), outputInput(t, content, childPart, dispatch.TextOutput, windowText)), documenting(final)))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o := pipelinetest.Collect(t, extractPipeline(t, cfg).Run(t.Context(), content,
+		pipelinetest.Seq(pipelinetest.MetadataInput(), pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, windowText)), pipelinetest.Documenting(final)))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
 	return o, e, cfg
 }
 
 func heldUnder(t *testing.T, cache docinfer.Cache, id docinfer.Identity, text string) *docinfer.Held {
 	t.Helper()
-	values, err := cache.Get(t.Context(), docinfer.Key(id, sha(text)))
+	values, err := cache.Get(t.Context(), docinfer.Key(id, pipelinetest.SHA(text)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func heldUnder(t *testing.T, cache docinfer.Cache, id docinfer.Identity, text st
 	}
 	var h docinfer.Held
 	if err := json.Unmarshal(values[0], &h); err != nil {
-		t.Fatalf("the held value under %s: %v", sha(text), err)
+		t.Fatalf("the held value under %s: %v", pipelinetest.SHA(text), err)
 	}
 	return &h
 }
@@ -142,19 +143,19 @@ func TestRunDocumentWindows(t *testing.T) {
 		t.Errorf("combines asked %q, want one of the replies in order, %q", s.combines, input)
 	}
 	usage := docinfer.Usage{Input: 10 + 11 + 12 + 40, Output: 3*3 + 5}
-	inf := theDocument(t, o)
-	if !slices.Equal(inf.ContentSHA256, []string{sha(windowText)}) || inf.Outcome != docinfer.OutcomeExtracted ||
-		inf.Text != final || inf.TextSHA256 != sha(final) || inf.Failed != nil || inf.Held || inf.Usage != usage {
+	inf := pipelinetest.TheDocument(t, o)
+	if !slices.Equal(inf.ContentSHA256, []string{pipelinetest.SHA(windowText)}) || inf.Outcome != docinfer.OutcomeExtracted ||
+		inf.Text != final || inf.TextSHA256 != pipelinetest.SHA(final) || inf.Failed != nil || inf.Held || inf.Usage != usage {
 		t.Errorf("document inference %+v, want extracted as the combine's reply, usage %+v", inf, usage)
 	}
-	if n := len(extractions(o)); n != 1 {
+	if n := len(pipelinetest.Extractions(o)); n != 1 {
 		t.Errorf("%d extractions, want the document's alone", n)
 	}
 	var shas []string
-	for _, p := range o.progress {
+	for _, p := range o.Progress {
 		shas = append(shas, p.ContentSHA256)
 	}
-	if want := []string{sha(windowParas[0]), sha(windowParas[1]), sha(windowParas[2]), sha(input)}; !slices.Equal(shas, want) {
+	if want := []string{pipelinetest.SHA(windowParas[0]), pipelinetest.SHA(windowParas[1]), pipelinetest.SHA(windowParas[2]), pipelinetest.SHA(input)}; !slices.Equal(shas, want) {
 		t.Errorf("progress of %v, want each call's input, %v", shas, want)
 	}
 	for i, w := range windowParas {
@@ -165,25 +166,25 @@ func TestRunDocumentWindows(t *testing.T) {
 	if h := heldUnder(t, cfg.Cache, combineID, input); h == nil || h.Text != final {
 		t.Errorf("combine held %+v, want %q", h, final)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: 4}, usage)
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: 4}, usage)
 
 	content := dispatch.NewMemoryContent()
-	o = collect(t, extractPipeline(t, cfg).Run(t.Context(), content,
-		seq(metadataInput(), outputInput(t, content, childPart, dispatch.TextOutput, windowText)), documenting(false)))
-	if o.err != nil {
-		t.Fatal(o.err)
+	o = pipelinetest.Collect(t, extractPipeline(t, cfg).Run(t.Context(), content,
+		pipelinetest.Seq(pipelinetest.MetadataInput(), pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, windowText)), pipelinetest.Documenting(false)))
+	if o.Err != nil {
+		t.Fatal(o.Err)
 	}
-	if inf := theDocument(t, o); inf.Outcome != docinfer.OutcomeExtracted || !inf.Held || inf.Text != final ||
+	if inf := pipelinetest.TheDocument(t, o); inf.Outcome != docinfer.OutcomeExtracted || !inf.Held || inf.Text != final ||
 		inf.Usage != (docinfer.Usage{}) {
 		t.Errorf("the held document %+v, want extracted, held, with no usage", inf)
 	}
-	if len(o.progress) != 0 {
-		t.Errorf("a held document yielded progress %+v", o.progress)
+	if len(o.Progress) != 0 {
+		t.Errorf("a held document yielded progress %+v", o.Progress)
 	}
-	if n := chatRequests(e); n != 4 {
+	if n := pipelinetest.ChatRequests(e); n != 4 {
 		t.Errorf("%d requests after the cached run, want the first run's 4", n)
 	}
-	checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Held: 4}, docinfer.Usage{})
+	pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Held: 4}, docinfer.Usage{})
 }
 
 func TestRunDocumentWithinWindow(t *testing.T) {
@@ -203,14 +204,14 @@ func TestRunDocumentWithinWindow(t *testing.T) {
 					asked = append(asked, req.Messages[len(req.Messages)-1].Text)
 					return aitest.ChatReply{Chunks: []string{`{"total":1}`}}
 				},
-				Embeddings: embedAll,
+				Embeddings: pipelinetest.EmbedAll,
 			})
-			cfg := extractConfig(t, e, func(c *docinfer.Config) { c.Extraction.WindowRunes = tc.bound })
+			cfg := pipelinetest.ExtractConfig(t, e, func(c *docinfer.Config) { c.Extraction.WindowRunes = tc.bound })
 			content := dispatch.NewMemoryContent()
-			o := collect(t, extractPipeline(t, cfg).Run(t.Context(), content,
-				seq(metadataInput(), outputInput(t, content, childPart, dispatch.TextOutput, windowText)), documenting(false)))
-			if o.err != nil {
-				t.Fatal(o.err)
+			o := pipelinetest.Collect(t, extractPipeline(t, cfg).Run(t.Context(), content,
+				pipelinetest.Seq(pipelinetest.MetadataInput(), pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, windowText)), pipelinetest.Documenting(false)))
+			if o.Err != nil {
+				t.Fatal(o.Err)
 			}
 			if len(asked) != tc.requests {
 				t.Errorf("%d requests, want %d", len(asked), tc.requests)
@@ -218,7 +219,7 @@ func TestRunDocumentWithinWindow(t *testing.T) {
 			if tc.requests == 1 && asked[0] != windowText {
 				t.Errorf("asked %q, want the document text whole", asked[0])
 			}
-			checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: tc.requests}, docinfer.Usage{})
+			pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: tc.requests}, docinfer.Usage{})
 		})
 	}
 }
@@ -259,11 +260,11 @@ func TestRunDocumentCombineRounds(t *testing.T) {
 			if !slices.Equal(s.combines, tc.combines) {
 				t.Errorf("combines asked %q, want %q", s.combines, tc.combines)
 			}
-			if inf := theDocument(t, o); inf.Outcome != docinfer.OutcomeExtracted || inf.Text != tc.final {
+			if inf := pipelinetest.TheDocument(t, o); inf.Outcome != docinfer.OutcomeExtracted || inf.Text != tc.final {
 				t.Errorf("document inference %+v, want extracted as %q", inf, tc.final)
 			}
 			n := len(windowParas) + len(tc.combines)
-			checkExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: n}, docinfer.Usage{})
+			pipelinetest.CheckExtractionCounts(t, o, docinfer.ExtractionCounts{Extracted: 1, Requests: n}, docinfer.Usage{})
 		})
 	}
 }
@@ -320,12 +321,12 @@ func TestRunDocumentWindowFailures(t *testing.T) {
 			if !slices.Equal(s.combines, tc.combines) {
 				t.Errorf("combines asked %q, want %q", s.combines, tc.combines)
 			}
-			inf := theDocument(t, o)
+			inf := pipelinetest.TheDocument(t, o)
 			if inf.Outcome != tc.want || !strings.Contains(inf.Reason, tc.reason) || !reflect.DeepEqual(inf.Failed, tc.failed) ||
 				inf.Text != tc.text {
 				t.Errorf("document inference %+v, want %s for %q, failed %v, text %q", inf, tc.want, tc.reason, tc.failed, tc.text)
 			}
-			checkExtractionCounts(t, o, tc.counts, docinfer.Usage{})
+			pipelinetest.CheckExtractionCounts(t, o, tc.counts, docinfer.Usage{})
 		})
 	}
 }

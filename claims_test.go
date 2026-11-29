@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
@@ -33,7 +34,7 @@ type joinEndpoint struct {
 func serveJoin(t *testing.T, reply func(context.Context, aitest.EmbeddingRequest) aitest.Reply) *joinEndpoint {
 	t.Helper()
 	if reply == nil {
-		reply = embedAll
+		reply = pipelinetest.EmbedAll
 	}
 	e := &joinEndpoint{gate: &aitest.Gate{}}
 	e.Endpoint = aitest.Serve(t, aitest.Routes{Embeddings: func(ctx context.Context, req aitest.EmbeddingRequest) aitest.Reply {
@@ -56,8 +57,8 @@ func (e *joinEndpoint) asked() [][]string {
 
 func joinPipeline(t *testing.T, e *joinEndpoint, bound int, edit func(*docinfer.Config)) (*docinfer.Pipeline, <-chan struct{}) {
 	t.Helper()
-	p := newPipeline(t, runConfig(t, e.Endpoint, func(c *docinfer.Config) {
-		c.Bounds = newBounds(t, 1, 1, 1, bound)
+	p := pipelinetest.NewPipeline(t, pipelinetest.RunConfig(t, e.Endpoint, func(c *docinfer.Config) {
+		c.Bounds = pipelinetest.NewBounds(t, 1, 1, 1, bound)
 		if edit != nil {
 			edit(c)
 		}
@@ -69,7 +70,7 @@ func joinPipeline(t *testing.T, e *joinEndpoint, bound int, edit func(*docinfer.
 
 func awaitWaiters(t *testing.T, waits <-chan struct{}, n int) {
 	t.Helper()
-	timeout := time.After(failsafe)
+	timeout := time.After(pipelinetest.Failsafe)
 	for i := range n {
 		select {
 		case <-waits:
@@ -81,40 +82,40 @@ func awaitWaiters(t *testing.T, waits <-chan struct{}, n int) {
 
 type job struct {
 	cancel   context.CancelFunc
-	done     chan outcome
+	done     chan pipelinetest.Outcome
 	panicked chan any
 }
 
 func startJob(t *testing.T, p *docinfer.Pipeline, content *dispatch.MemoryContent, text string) *job {
 	t.Helper()
-	return startRun(t, p, content, outputInput(t, content, childPart, dispatch.TextOutput, text), docinfer.Options{})
+	return startRun(t, p, content, pipelinetest.OutputInput(t, content, pipelinetest.ChildPart, dispatch.TextOutput, text), docinfer.Options{})
 }
 
 func startRun(t *testing.T, p *docinfer.Pipeline, content *dispatch.MemoryContent, in docinfer.Input, opts docinfer.Options) *job {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	j := &job{cancel: cancel, done: make(chan outcome, 1), panicked: make(chan any, 1)}
+	j := &job{cancel: cancel, done: make(chan pipelinetest.Outcome, 1), panicked: make(chan any, 1)}
 	go func() {
 		defer func() {
 			if v := recover(); v != nil {
 				j.panicked <- v
 			}
 		}()
-		j.done <- collect(t, p.Run(ctx, content, seq(in), opts))
+		j.done <- pipelinetest.Collect(t, p.Run(ctx, content, pipelinetest.Seq(in), opts))
 	}()
 	return j
 }
 
-func (j *job) outcome(t *testing.T) outcome {
+func (j *job) outcome(t *testing.T) pipelinetest.Outcome {
 	t.Helper()
-	return receive(t, j.done, "outcome of a job")
+	return pipelinetest.Receive(t, j.done, "outcome of a job")
 }
 
-func vectors(o outcome) map[string]string {
+func vectors(o pipelinetest.Outcome) map[string]string {
 	m := map[string]string{}
-	for _, c := range o.chunks() {
-		m[c.chunk.Text] = c.chunk.Vector + c.chunk.Error
+	for _, c := range o.Chunks() {
+		m[c.Chunk.Text] = c.Chunk.Vector + c.Chunk.Error
 	}
 	return m
 }
@@ -124,18 +125,18 @@ func TestJoinOneRequestPerKey(t *testing.T) {
 	p, waits := joinPipeline(t, e, 2, nil)
 	content := dispatch.NewMemoryContent()
 
-	leader := startJob(t, p, content, plainText)
+	leader := startJob(t, p, content, pipelinetest.PlainText)
 	e.gate.Await(t, 1)
-	waiter := startJob(t, p, content, plainText)
+	waiter := startJob(t, p, content, pipelinetest.PlainText)
 	awaitWaiters(t, waits, 1)
 	other := startJob(t, p, content, unshared)
 	e.gate.Await(t, 2)
 	e.gate.Open()
 
 	lo, wo, oo := leader.outcome(t), waiter.outcome(t), other.outcome(t)
-	for _, o := range []outcome{lo, wo, oo} {
-		if o.err != nil {
-			t.Fatalf("Run: %v", o.err)
+	for _, o := range []pipelinetest.Outcome{lo, wo, oo} {
+		if o.Err != nil {
+			t.Fatalf("Run: %v", o.Err)
 		}
 	}
 	asked := e.asked()
@@ -153,8 +154,8 @@ func TestJoinOneRequestPerKey(t *testing.T) {
 			t.Errorf("%q asked %d times, want once", text, n)
 		}
 	}
-	checkCounts(t, lo, docinfer.Counts{Texts: 1, Embedded: 3, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 9}}})
-	checkCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 3, Held: 3})
+	pipelinetest.CheckCounts(t, lo, docinfer.Counts{Texts: 1, Embedded: 3, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 9}}})
+	pipelinetest.CheckCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 3, Held: 3})
 	if lv, wv := vectors(lo), vectors(wo); !mapsEqual(lv, wv) {
 		t.Errorf("the waiter's chunks %v aren't the leader's %v", wv, lv)
 	}
@@ -182,16 +183,16 @@ func TestJoinLeaderCancelled(t *testing.T) {
 	waiter := startJob(t, p, content, joined)
 	awaitWaiters(t, waits, 1)
 	leader.cancel()
-	if o := leader.outcome(t); !errors.Is(o.err, context.Canceled) {
-		t.Fatalf("the cancelled leader yielded %v, want context.Canceled", o.err)
+	if o := leader.outcome(t); !errors.Is(o.Err, context.Canceled) {
+		t.Fatalf("the cancelled leader yielded %v, want context.Canceled", o.Err)
 	}
 	e.gate.Open()
 
 	wo := waiter.outcome(t)
-	if wo.err != nil {
-		t.Fatalf("the waiter's Run: %v", wo.err)
+	if wo.Err != nil {
+		t.Fatalf("the waiter's Run: %v", wo.Err)
 	}
-	checkCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
+	pipelinetest.CheckCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
 	if asked := e.asked(); len(asked) != 2 {
 		t.Errorf("%d requests %q, want 2: the cancelled leader's and the waiter's", len(asked), asked)
 	}
@@ -202,7 +203,7 @@ func TestJoinLeaderTransientFailure(t *testing.T) {
 		if req.Arrival == 1 {
 			return aitest.ErrorReply{Status: 503, Message: "overloaded"}
 		}
-		return embedAll(ctx, req)
+		return pipelinetest.EmbedAll(ctx, req)
 	})
 	p, waits := joinPipeline(t, e, 2, nil)
 	content := dispatch.NewMemoryContent()
@@ -214,13 +215,13 @@ func TestJoinLeaderTransientFailure(t *testing.T) {
 	e.gate.Open()
 
 	lo, wo := leader.outcome(t), waiter.outcome(t)
-	if apiErr, ok := errors.AsType[*ai.APIError](lo.err); !ok || apiErr.Status != 503 || docinfer.Permanent(lo.err) {
-		t.Errorf("the leader yielded %v, want its transient 503", lo.err)
+	if apiErr, ok := errors.AsType[*ai.APIError](lo.Err); !ok || apiErr.Status != 503 || docinfer.Permanent(lo.Err) {
+		t.Errorf("the leader yielded %v, want its transient 503", lo.Err)
 	}
-	if wo.err != nil {
-		t.Fatalf("the waiter's Run: %v", wo.err)
+	if wo.Err != nil {
+		t.Fatalf("the waiter's Run: %v", wo.Err)
 	}
-	checkCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
+	pipelinetest.CheckCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
 	if asked := e.asked(); len(asked) != 2 {
 		t.Errorf("%d requests %q, want 2: the leader's and the waiter's", len(asked), asked)
 	}
@@ -237,9 +238,9 @@ func TestJoinWaiterCancelled(t *testing.T) {
 	awaitWaiters(t, waits, 1)
 	waiter.cancel()
 	wo := waiter.outcome(t)
-	if !errors.Is(wo.err, context.Canceled) || len(wo.inputs) != 1 || wo.results != 2 {
+	if !errors.Is(wo.Err, context.Canceled) || len(wo.Inputs) != 1 || wo.Results != 2 {
 		t.Errorf("the cancelled waiter yielded %d results, %d echoes, %v, want its input's echo, then context.Canceled alone",
-			wo.results, len(wo.inputs), wo.err)
+			wo.Results, len(wo.Inputs), wo.Err)
 	}
 	if n := e.gate.Parked(); n != 1 {
 		t.Errorf("%d requests parked once the waiter returned, want the leader's 1", n)
@@ -247,10 +248,10 @@ func TestJoinWaiterCancelled(t *testing.T) {
 	e.gate.Open()
 
 	lo := leader.outcome(t)
-	if lo.err != nil {
-		t.Fatalf("the leader's Run: %v", lo.err)
+	if lo.Err != nil {
+		t.Fatalf("the leader's Run: %v", lo.Err)
 	}
-	checkCounts(t, lo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
+	pipelinetest.CheckCounts(t, lo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
 }
 
 type panicPut struct {
@@ -279,14 +280,14 @@ func TestJoinLeaderPanics(t *testing.T) {
 	awaitWaiters(t, waits, 1)
 	e.gate.Open()
 
-	if v := receive(t, leader.panicked, "panic of the leader"); v != errPutDefect {
+	if v := pipelinetest.Receive(t, leader.panicked, "panic of the leader"); v != errPutDefect {
 		t.Errorf("the leader's Run panicked with %v, want the cache's %v", v, errPutDefect)
 	}
 	wo := waiter.outcome(t)
-	if wo.err != nil {
-		t.Fatalf("the waiter's Run: %v", wo.err)
+	if wo.Err != nil {
+		t.Fatalf("the waiter's Run: %v", wo.Err)
 	}
-	checkCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
+	pipelinetest.CheckCounts(t, wo, docinfer.Counts{Texts: 1, Embedded: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 3}}})
 	if asked := e.asked(); len(asked) != 2 {
 		t.Errorf("%d requests %q, want 2: the panicking leader's and the waiter's", len(asked), asked)
 	}
@@ -310,10 +311,10 @@ func TestJoinBatchPartlyInFlight(t *testing.T) {
 	e.gate.Open()
 
 	lo, bo := leader.outcome(t), batch.outcome(t)
-	if lo.err != nil || bo.err != nil {
-		t.Fatalf("Run: %v, %v", lo.err, bo.err)
+	if lo.Err != nil || bo.Err != nil {
+		t.Fatalf("Run: %v, %v", lo.Err, bo.Err)
 	}
-	checkCounts(t, bo, docinfer.Counts{Texts: 1, Embedded: 3, Held: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 6}}})
+	pipelinetest.CheckCounts(t, bo, docinfer.Counts{Texts: 1, Embedded: 3, Held: 1, Requests: 1, Tokens: docinfer.Tokens{Embeddings: docinfer.Usage{Input: 6}}})
 	if lv, bv := vectors(lo), vectors(bo); bv[joined] != lv[joined] || bv[joined] == "" {
 		t.Errorf("the batch's waited-for chunk is %q, want the leader's %q", bv[joined], lv[joined])
 	}
@@ -323,22 +324,22 @@ func TestJoinSharesRefusalAndPermanentFailure(t *testing.T) {
 	cases := []struct {
 		name   string
 		status int
-		check  func(t *testing.T, leader, waiter outcome)
+		check  func(t *testing.T, leader, waiter pipelinetest.Outcome)
 	}{
-		{"refusal", 422, func(t *testing.T, lo, wo outcome) {
-			if lo.err != nil || wo.err != nil {
-				t.Fatalf("Run: %v, %v", lo.err, wo.err)
+		{"refusal", 422, func(t *testing.T, lo, wo pipelinetest.Outcome) {
+			if lo.Err != nil || wo.Err != nil {
+				t.Fatalf("Run: %v, %v", lo.Err, wo.Err)
 			}
-			checkCounts(t, lo, docinfer.Counts{Texts: 1, Rejected: 1, Requests: 1})
-			checkCounts(t, wo, docinfer.Counts{Texts: 1, Rejected: 1, Held: 1})
+			pipelinetest.CheckCounts(t, lo, docinfer.Counts{Texts: 1, Rejected: 1, Requests: 1})
+			pipelinetest.CheckCounts(t, wo, docinfer.Counts{Texts: 1, Rejected: 1, Held: 1})
 			if lv, wv := vectors(lo), vectors(wo); wv[joined] == "" || wv[joined] != lv[joined] {
 				t.Errorf("the waiter's chunk error %q, want the leader's %q", wv[joined], lv[joined])
 			}
 		}},
-		{"permanent failure", 401, func(t *testing.T, lo, wo outcome) {
-			for _, o := range []outcome{lo, wo} {
-				if apiErr, ok := errors.AsType[*ai.APIError](o.err); !ok || apiErr.Status != 401 || !docinfer.Permanent(o.err) {
-					t.Errorf("a job yielded %v, want the permanent 401", o.err)
+		{"permanent failure", 401, func(t *testing.T, lo, wo pipelinetest.Outcome) {
+			for _, o := range []pipelinetest.Outcome{lo, wo} {
+				if apiErr, ok := errors.AsType[*ai.APIError](o.Err); !ok || apiErr.Status != 401 || !docinfer.Permanent(o.Err) {
+					t.Errorf("a job yielded %v, want the permanent 401", o.Err)
 				}
 			}
 		}},

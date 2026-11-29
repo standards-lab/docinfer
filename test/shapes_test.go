@@ -12,6 +12,7 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/chunk"
+	"github.com/standards-lab/docinfer/internal/pipelinetest"
 )
 
 func TestDecodeVector(t *testing.T) {
@@ -58,7 +59,7 @@ func TestDecodeVector(t *testing.T) {
 }
 
 func TestBatchDigest(t *testing.T) {
-	d1, d2 := sha("first"), sha("second")
+	d1, d2 := pipelinetest.SHA("first"), pipelinetest.SHA("second")
 	batch := docinfer.Batch{Chunks: []docinfer.Chunk{{Digest: d1}, {Digest: d2}}}
 	var in []byte
 	for _, d := range []string{d1, d2} {
@@ -81,7 +82,7 @@ func TestBatchDigest(t *testing.T) {
 
 func TestChunkJSON(t *testing.T) {
 	c := docinfer.Chunk{
-		Digest: sha("Hello"),
+		Digest: pipelinetest.SHA("Hello"),
 		Text:   "Hello",
 		Span:   chunk.Span{Start: 2, End: 7},
 		Index:  1,
@@ -92,7 +93,7 @@ func TestChunkJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"digest":"` + sha("Hello") + `","text":"Hello","span":{"start":2,"end":7},"index":1,"source":3,"vector":"AACAPw=="}`
+	want := `{"digest":"` + pipelinetest.SHA("Hello") + `","text":"Hello","span":{"start":2,"end":7},"index":1,"source":3,"vector":"AACAPw=="}`
 	if string(b) != want {
 		t.Errorf("Chunk encodes as %s, want %s", b, want)
 	}
@@ -101,7 +102,7 @@ func TestChunkJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = `{"digest":"` + sha("Hello") + `","text":"Hello","span":{"start":2,"end":7},"index":1,"source":3,"error":"refused"}`
+	want = `{"digest":"` + pipelinetest.SHA("Hello") + `","text":"Hello","span":{"start":2,"end":7},"index":1,"source":3,"error":"refused"}`
 	if string(b) != want {
 		t.Errorf("a refused Chunk encodes as %s, want %s", b, want)
 	}
