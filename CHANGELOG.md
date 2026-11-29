@@ -9,6 +9,11 @@ each nested module keeps its own.
 
 ## [Unreleased]
 
+### Changed
+
+- The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
+  `dispatch.Version` "1" and run-directory schema "2" as before.
+
 ## [v0.7.0] - 2026-11-28
 
 This release lets any host build docinfer's pipelines from a profile's settings, as cmd/docinfer

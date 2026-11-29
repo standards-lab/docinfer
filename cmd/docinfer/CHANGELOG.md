@@ -10,6 +10,11 @@ the postgres module keep their own.
 
 ## [Unreleased]
 
+### Changed
+
+- The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
+  `dispatch.Version` "1" and run-directory schema "2" as before.
+
 ## [v0.5.0] - 2026-11-28
 
 This release builds through docinfer v0.7.0's `profile` package and extracts with `--extract`.
