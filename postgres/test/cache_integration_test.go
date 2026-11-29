@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/standards-lab/docinfer/postgres"
+	"github.com/standards-lab/docinfer/postgres/internal/postgrestest"
 	"github.com/standards-lab/sqlate/postgres/pgtest"
 )
 
@@ -56,7 +57,7 @@ func TestLive_PutGetRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	a, miss := key("vision", 1), key("vision", 2)
+	a, miss := postgrestest.Key("vision", 1), postgrestest.Key("vision", 2)
 
 	before := dbNow(t, db)
 	if err := c.Put(ctx, a, []byte("first")); err != nil {
