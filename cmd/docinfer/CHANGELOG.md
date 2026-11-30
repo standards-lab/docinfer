@@ -10,6 +10,18 @@ the postgres module keep their own.
 
 ## [Unreleased]
 
+### Changed
+
+- The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
+  `dispatch.Version` "1" and run-directory schema "2" as before.
+- Each internal package's unit tests sit in its `test/` directory as an external test package
+  (`internal/<pkg>/test/*_test.go`), `report`'s fixtures in `internal/report/test/testdata/`, and
+  `internal/apptest` gains `Testdata`, which names another package's fixtures from the module's
+  root. The built-binary tier stays in `integration/`. The command line, output directory, and
+  exit codes are unchanged.
+- `mise run build` at the repository root writes the docinfer command to the git-ignored
+  `bin/docinfer`.
+
 ## [v0.5.0] - 2026-11-28
 
 This release builds through docinfer v0.7.0's `profile` package and extracts with `--extract`.

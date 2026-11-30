@@ -80,7 +80,8 @@ Tasks run from the repository root, `mise run <task>`:
 
 - `check`: the unit tier, run with the base module's, then `sqlint` over the module's SQL. The
   unit tier covers the migration's golden hash, the statement list, the driver refusal, and the
-  guards, and reads no network.
+  guards, and reads no network. Its tests sit in `test/`, except those that run the cache over a
+  scripted driver through `export_test.go`'s `NewUnchecked`, which sit beside it.
 - `integration:postgres`: the live tier, under the `integration` build tag. It starts the compose
   harness's PostgreSQL alone, applies the set and verifies it, and runs docinfertest's `Cache`
   suite whole, each test on a database of its own made through `sqlate/postgres/pgtest`, and stops

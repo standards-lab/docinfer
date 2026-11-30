@@ -29,6 +29,7 @@ linters:
           files:
             - $all
             - "!$test"
+            - "!**/internal/postgrestest/*.go"
           allow:
             - $gostd
             - github.com/standards-lab/docinfer$
@@ -50,6 +51,7 @@ linters:
           list-mode: strict
           files:
             - $test
+            - "**/internal/postgrestest/*.go"
           allow:
             - $gostd
             - github.com/standards-lab/docinfer$

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Run the integration tier against the endpoints the AI_*_BASE_URL variables name, each role whose AI_<ROLE>_TOKEN is unset sending fnox.toml's AI_GATEWAY_TOKEN"
+#MISE secrets=["AI_GATEWAY_TOKEN"]
+set -eu
+export GOWORK=off
+if [ -n "${AI_GATEWAY_TOKEN:-}" ]; then
+  for role in AGENT VISION AUDIO EMBEDDING TRANSCRIPTION TOKENIZE; do
+    eval "base=\${AI_${role}_BASE_URL:-} token=\${AI_${role}_TOKEN:-}"
+    if [ -n "$base" ] && [ -z "$token" ]; then
+      export "AI_${role}_TOKEN=$AI_GATEWAY_TOKEN"
+    fi
+  done
+fi
+for mod in $GO_MODULES; do
+  cd "$MISE_PROJECT_ROOT/$mod"
+  [ -d integration ] || continue
+  echo "test:integration: $mod"
+  go test -race -tags integration -count=1 -v ./integration/...
+done

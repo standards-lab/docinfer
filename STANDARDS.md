@@ -56,6 +56,8 @@ and `context/command-report.md`, and apply to the base module, `postgres`, and `
   runs against the endpoints go-ai's `AI_<ROLE>_*` variables name and no CI job runs, and the
   command's in `cmd/docinfer/integration` over `processtest`; every `Cache` passes
   `docinfertest`'s one suite; golden keys and a chunk corpus pin the cache's formats.
+- `architecture/principles/agent-separation.md`: the agent area in `.agent/`, the agent profile in
+  `mise.agent.toml`, and `MISE_ENV=agent` in the Claude settings' `env`.
 - `architecture/principles/development-secrets.md`: development-time secrets live in the
   repository's own committed, age-encrypted `fnox.toml`, each with a description.
 - `architecture/principles/comments.md`: every comment. Released migrations in

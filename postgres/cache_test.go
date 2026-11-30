@@ -10,51 +10,13 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/postgres"
-	"github.com/standards-lab/sqlate"
-	pgdialect "github.com/standards-lab/sqlate/postgres"
+	"github.com/standards-lab/docinfer/postgres/internal/postgrestest"
 	"github.com/standards-lab/sqlate/sqltest"
 )
 
-func key(capability string, n int) string {
-	return capability + "/" + strings.Repeat(string(rune('0'+n)), 64)
-}
-
-func scripted(t *testing.T, responses ...sqltest.Response) (*sqlate.DB, *sqltest.Recorder) {
-	t.Helper()
-	pool, rec := sqltest.Open(t, responses...)
-	return sqlate.Wrap(pool, pgdialect.Dialect{}), rec
-}
-
-func TestStatementsList(t *testing.T) {
-	var names []string
-	for _, st := range postgres.Statements() {
-		names = append(names, st.Name())
-	}
-	if want := []string{"hold_value", "lookup_values"}; !slices.Equal(names, want) {
-		t.Fatalf("statements %v, want %v", names, want)
-	}
-}
-
-func TestNewRefusesAnotherDriver(t *testing.T) {
-	db, _ := scripted(t)
-	_, err := postgres.New(t.Context(), db)
-	if !errors.Is(err, docinfer.ErrRequest) || !strings.Contains(err.Error(), "*sqltest.conn") {
-		t.Fatalf("New over sqltest's driver: %v, want ErrRequest naming *sqltest.conn", err)
-	}
-}
-
-func TestNewPanicsOnANilDB(t *testing.T) {
-	defer func() {
-		if p := recover(); p != "postgres: New: db is nil" {
-			t.Errorf("New with a nil db: panic %v", p)
-		}
-	}()
-	_, _ = postgres.New(t.Context(), nil)
-}
-
 func TestGetIsOneQuery(t *testing.T) {
-	a, b, miss := key("vision", 1), key("embeddings", 2), key("vision", 3)
-	db, rec := scripted(t, sqltest.Response{
+	a, b, miss := postgrestest.Key("vision", 1), postgrestest.Key("embeddings", 2), postgrestest.Key("vision", 3)
+	db, rec := postgrestest.Scripted(t, sqltest.Response{
 		Columns: []string{"key", "value"},
 		Rows:    [][]driver.Value{{b, []byte("bee")}, {a, []byte("ay")}},
 	})
@@ -84,7 +46,7 @@ func TestGetIsOneQuery(t *testing.T) {
 }
 
 func TestGetOfNoKeysAsksNothing(t *testing.T) {
-	db, rec := scripted(t)
+	db, rec := postgrestest.Scripted(t)
 	got, err := postgres.NewUnchecked(db).Get(t.Context())
 	if err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("Get() = %v (nil %v), %v; want an empty slice", got, got == nil, err)
@@ -95,8 +57,8 @@ func TestGetOfNoKeysAsksNothing(t *testing.T) {
 }
 
 func TestPutIsOneStatement(t *testing.T) {
-	db, rec := scripted(t, sqltest.Response{Affected: 1})
-	k := key("transcription", 4)
+	db, rec := postgrestest.Scripted(t, sqltest.Response{Affected: 1})
+	k := postgrestest.Key("transcription", 4)
 	if err := postgres.NewUnchecked(db).Put(t.Context(), k, []byte("held")); err != nil {
 		t.Fatal(err)
 	}
@@ -110,12 +72,12 @@ func TestPutIsOneStatement(t *testing.T) {
 
 func TestDatabaseErrorsSurface(t *testing.T) {
 	boom := errors.New("boom")
-	db, _ := scripted(t, sqltest.Response{Err: boom}, sqltest.Response{Err: boom})
+	db, _ := postgrestest.Scripted(t, sqltest.Response{Err: boom}, sqltest.Response{Err: boom})
 	c := postgres.NewUnchecked(db)
-	if _, err := c.Get(t.Context(), key("vision", 1)); !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "postgres: get: ") {
+	if _, err := c.Get(t.Context(), postgrestest.Key("vision", 1)); !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "postgres: get: ") {
 		t.Errorf("Get on a failing database: %v", err)
 	}
-	if err := c.Put(t.Context(), key("vision", 1), []byte("v")); !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "postgres: put ") {
+	if err := c.Put(t.Context(), postgrestest.Key("vision", 1), []byte("v")); !errors.Is(err, boom) || !strings.HasPrefix(err.Error(), "postgres: put ") {
 		t.Errorf("Put on a failing database: %v", err)
 	}
 }
@@ -123,13 +85,13 @@ func TestDatabaseErrorsSurface(t *testing.T) {
 func TestGuardsRefuseBeforeAnyQuery(t *testing.T) {
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	good := key("vision", 1)
+	good := postgrestest.Key("vision", 1)
 	bad := []string{
 		"", "vision", "vision/", "/" + strings.Repeat("a", 64), "Vision/" + strings.Repeat("a", 64),
 		"vision/" + strings.Repeat("A", 64), "vision/" + strings.Repeat("a", 63), "vision/" + strings.Repeat("a", 65),
 		"vision/../" + strings.Repeat("a", 61), "vi5ion/" + strings.Repeat("a", 64), "vision/" + strings.Repeat("g", 64),
 	}
-	db, rec := scripted(t)
+	db, rec := postgrestest.Scripted(t)
 	c := postgres.NewUnchecked(db)
 	for _, k := range bad {
 		if _, err := c.Get(t.Context(), good, k); !errors.Is(err, docinfer.ErrRequest) {

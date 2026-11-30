@@ -180,34 +180,33 @@ part's own event.
 
 ## Development
 
-Tasks run through [mise](https://mise.jdx.dev), from the repository root, after `mise install`;
-[`docs/development.md`](docs/development.md) holds the reasoning behind the tasks, CI, and the
-harness:
+Tasks run through [mise](https://mise.jdx.dev) from the repository root, after `mise install`;
+[`docs/development.md`](docs/development.md) gives their reasoning:
 
 ```sh
 mise run check                 # build, vet, format, fix, tidy, test, and lint every module, sqlint the postgres module's SQL, then run the lints; writes nothing
-mise run currency              # report requirements, Go, tools, action pins, and compose image pins behind their latest
-mise run upgrade               # upgrade every module's go directive and requirements, and the tools, to their latest
+mise run currency              # report every pin behind its latest, a held one with its reason; writes nothing
+mise run upgrade               # move every trailing pin but a held one to its latest
+mise run build                 # build the docinfer command into bin/
+mise run fmt                   # format all Go source
+mise run tidy                  # run go mod tidy in every module
 mise run test:integration      # run the integration tiers against the AI_*_BASE_URL endpoints
 mise run integration           # run the providers' live tiers: integration:postgres
 mise run integration:postgres  # run the postgres module's live tier against the compose PostgreSQL
 ```
 
-The unit tests are hermetic: they drive the pipeline's go-ai clients against go-ai's `aitest`
-fake endpoint, and the postgres module's cache against sqlate's scripted driver.
+`mise run check` runs the step scripts in `scripts/check/`. Under `MISE_ENV=agent`, which
+`.claude/settings.json` sets, mise loads the agent profile, `mise.agent.toml`, which adds the
+agent's tasks in `.agent/mise-tasks/` ([mise](docs/development.md#mise)).
 
-`test:integration` runs the base module's and `cmd/docinfer`'s integration tiers against the live
-endpoints that go-ai's tier's `AI_<ROLE>_*` variables name, listed in
-[`docs/development.md`](docs/development.md#mise); a scenario whose variable is unset skips, naming
-it. The check builds the tiers but never runs them, nor does CI, because the models are on the
-organization's own machines.
+The unit tests are hermetic and sit in `<pkg>/test/`, but for the tests that use an
+`export_test.go` hook ([Tests](docs/development.md#tests)). They drive the pipeline's go-ai
+clients against go-ai's `aitest` fake endpoint, and the postgres module's cache against sqlate's
+scripted driver.
 
-`integration` runs every provider's live tier, continuing past a failure; `integration:postgres`
-is the one provider tier. CI's integration job runs `integration` on a push to main and on demand,
-never on a pull request.
-
-The compose harness, [`compose.yml`](compose.yml), is test-only: an empty PostgreSQL on port 5437,
-which `DOCINFER_POSTGRES_PORT` moves.
+`test:integration` runs the integration tiers against live endpoints on the organization's own
+machines, skipping a scenario whose variable is unset; neither the check nor CI runs it. CI runs
+`integration`, over the test-only compose PostgreSQL, on a push to main and on demand.
 
 ## Documentation
 

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Run the postgres module's integration suite against a fresh compose PostgreSQL"
+set -e
+export GOWORK=off
+stop() {
+  rc=$?
+  [ "$rc" -eq 0 ] || docker compose logs postgres
+  docker compose down postgres
+  exit "$rc"
+}
+trap stop EXIT
+docker compose up -d --wait --build postgres
+(cd postgres && go test -race -tags integration -count=1 -v ./...)

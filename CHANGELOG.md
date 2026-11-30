@@ -9,6 +9,25 @@ each nested module keeps its own.
 
 ## [Unreleased]
 
+### Changed
+
+- The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
+  `dispatch.Version` "1" and run-directory schema "2" as before.
+- Each package's unit tests sit in its `test/` directory as an external test package
+  (`<pkg>/test/*_test.go`), with its fixtures in `test/testdata/`: the root package's in `test/`,
+  and `chunk`'s, `job`'s, `join`'s, and `profile`'s in theirs. The root package's tests that use
+  the `export_test.go` hooks stay beside it, and the fixtures its two test packages share sit in
+  `internal/pipelinetest`. No exported API changes.
+- The repository's check runs as step scripts in `scripts/check/` (`go.sh`, `sqlint.sh`,
+  `lints.sh`), which `mise run check` runs in turn.
+- Agent tasks live in `.agent/mise-tasks/`, loaded only by the `agent` profile (`mise.agent.toml`,
+  under `MISE_ENV=agent`): one task per check step, and `test`, `vet`, and `lint`. A person's
+  tasks are `check`, `currency`, `upgrade`, `build`, `fmt`, `tidy`, `integration` and its
+  `integration:postgres`, and `test:integration`; `build`, `fmt`, and `tidy` are new.
+- `currency` and `upgrade` run `scripts/currency.sh`, the script go-core, go-ai, go-messaging, and
+  blobfs share, in its `report` and `upgrade` modes; `upgrade` also moves the workflows' action
+  pins, image tags, and Dockerfile pins and skips a pin the `HOLDS` list in `mise.toml` names.
+
 ## [v0.7.0] - 2026-11-28
 
 This release lets any host build docinfer's pipelines from a profile's settings, as cmd/docinfer
