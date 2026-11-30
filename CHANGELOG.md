@@ -13,6 +13,11 @@ each nested module keeps its own.
 
 - The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
   `dispatch.Version` "1" and run-directory schema "2" as before.
+- Each package's unit tests sit in its `test/` directory as an external test package
+  (`<pkg>/test/*_test.go`), with its fixtures in `test/testdata/`: the root package's in `test/`,
+  and `chunk`'s, `job`'s, `join`'s, and `profile`'s in theirs. The root package's tests that use
+  the `export_test.go` hooks stay beside it, and the fixtures its two test packages share sit in
+  `internal/pipelinetest`. No exported API changes.
 
 ## [v0.7.0] - 2026-11-28
 

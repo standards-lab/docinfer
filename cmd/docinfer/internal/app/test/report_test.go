@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/standards-lab/go-core/process"
+
+	"github.com/standards-lab/docinfer/cmd/docinfer/internal/apptest"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 func reportFixture(t *testing.T) string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "out")
-	if err := os.CopyFS(out, os.DirFS(filepath.Join("..", "report", "testdata", "outdir"))); err != nil {
+	if err := os.CopyFS(out, os.DirFS(apptest.Testdata(t, "internal/report", "outdir"))); err != nil {
 		t.Fatal(err)
 	}
 	return out
