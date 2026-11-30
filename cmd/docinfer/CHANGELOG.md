@@ -19,6 +19,8 @@ the postgres module keep their own.
   `internal/apptest` gains `Testdata`, which names another package's fixtures from the module's
   root. The built-binary tier stays in `integration/`. The command line, output directory, and
   exit codes are unchanged.
+- `mise run build` at the repository root writes the docinfer command to the git-ignored
+  `bin/docinfer`.
 
 ## [v0.5.0] - 2026-11-28
 

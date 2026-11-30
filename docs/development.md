@@ -18,16 +18,29 @@ tool is a `mise install` away.
 - **The live tier's DSN.** `DOCINFER_DSN` names the compose harness's PostgreSQL, whose port
   follows `DOCINFER_POSTGRES_PORT` as `compose/postgres.yml`'s does. Each test creates and drops
   its own database on it.
-- **The check** runs every module with `GOWORK=off`, as a consumer resolves it, and vets and lints
-  each module twice, the second time with the `integration` build tag, so the integration tiers
-  are checked without running. sqlint is the postgres module's tool, so it runs from that
-  directory and resolves the engine `sqlint.toml` names through the module's own requirements.
-  The module steps and sqlint stop at the first failure. The later steps all run before the check
-  fails on any: shellcheck over every tracked shell script, a parse of every tracked Python script
-  with Python's `ast`, which writes no bytecode, `lint-context`, `lint-references`, and
+- **The check** runs the step scripts under `scripts/check/` in turn. The Go step, `go.sh`, runs
+  every module with `GOWORK=off`, as a consumer resolves it, through its gates: build, vet,
+  gofmt, fix, tidy, test, and lint. Vet, fix, and lint take the `integration` build tag, so the
+  integration tiers are checked without running. The sqlint step, `sqlint.sh`, runs from the
+  postgres module's directory, because sqlint is that module's tool, and resolves the engine
+  `sqlint.toml` names through the module's own requirements. Both steps stop the check at their
+  first failure. The lints step, `lints.sh`, runs every lint before it fails on any: shellcheck
+  over every tracked shell script and file task, a parse of every tracked Python script with
+  Python's `ast`, which writes no bytecode, `lint-context`, `lint-references`, and
   `scripts/lint-secrets.sh`. A lint missing from PATH fails the check, naming `mise install`.
-  `mise.toml` pins shellcheck and Python for the two script steps, which cover the acceptance
+  `mise.toml` pins shellcheck and Python for the two script lints, which cover the acceptance
   recipes' scripts. `lint-secrets` checks `fnox.toml` with no key ([Secrets](#secrets)).
+- **Tasks and the agent profile.** A one-line task is inline in `mise.toml`; each multi-line task
+  is a file task under `mise-tasks/`. The agent's tasks are file tasks under `.agent/mise-tasks/`,
+  which mise loads only under `MISE_ENV=agent`, through `mise.agent.toml`, the agent profile and
+  the repository's only mise profile. `.claude/settings.json` sets `MISE_ENV=agent`, so an agent
+  has a person's tasks and its own, and a person, with no profile set, has only theirs. CI runs
+  the check without the profile. Each agent task runs one part of the check: `check:go`,
+  `check:sqlint`, and `check:lints` one step each, and `test`, `vet`, and `lint` one gate of the
+  Go step each, in every module. The agent keeps its state in `.agent/state/`, which git ignores.
+- **`build`** writes the docinfer command, and only it, into the git-ignored `bin/`. The
+  acceptance recipes build their own tools from the checkout ([Workspace](#workspace)), so
+  `build` leaves them out.
 - **`test:integration`** runs each module's `integration/` package, where one exists, against the
   endpoints go-ai's tier's variables name, which pass through from the caller's environment:
   `AI_EMBEDDING_BASE_URL`, which every scenario needs, `AI_VISION_BASE_URL`,
@@ -48,25 +61,25 @@ tool is a `mise install` away.
   module's integration suite, and stops the service whether the suite passes or fails, printing
   its log on a failure. **`integration`** runs every provider's live tier one module at a time,
   continuing past a failure; the postgres module has the only one.
-- **`upgrade`** moves each go directive to the current Go minor with no toolchain line, skips
-  `go get` for a module with no direct requirement, and passes `--no-global` so it writes this
-  `mise.toml` alone, never the global configuration.
 
 ## Currency
 
-`scripts/currency.sh` scans each module's direct requirements and go directive, the mise tools,
-the workflows' action pins, and the compose harness's image pins. crane lists an image's tags for
-the image scan; it is development-time, as jq is, and no CI job installs either.
+`mise run currency` and `mise run upgrade` run `scripts/currency.sh report` and `upgrade`, the
+script go-core, go-ai, go-messaging, and blobfs share, byte-identical. Both scan the mise tools,
+each module's `go` directive (against the current Go minor) and direct requirements, the
+workflows' action pins, the image lines of the compose files and workflows, each compose
+Dockerfile's `FROM` tag, and each compose Dockerfile's `ARG <NAME>_VERSION` that names a GitHub
+repository's tag. `report` prints one line for each pin that trails, reads the network, writes
+nothing, and exits 1 when any it lists is not held. `upgrade` moves every trailing pin but a held
+one: the mise pins first, so the modules then move under the Go just pinned; then each module's
+`go` directive, with no `toolchain` line, and its direct requirements, with a tidy; then the
+action pins, image tags, and Dockerfile pins. Neither scans a tool module, such as `postgres`'s
+sqlint, which is an indirect requirement; it moves with `go get` by hand. crane lists an image's
+tags; it is development-time, as jq is, and no CI job installs either.
 
-- Each scan captures its command's output in a variable before reading it, so under `set -e` a
-  scan command that fails, such as a `go list` missing a `go.sum` entry, fails currency instead
-  of reporting nothing.
-- The workflows scanned are the project root's and the git top-level's, de-duplicated: one
-  directory when the project is the repository, two when a repository nests the project in a
-  subdirectory, as the template repository does. A project not yet in git has only its own.
-- An image's latest tag follows `architecture/principles/rolling-currency.md`.
-- A compose service builds from `compose/<service>/Dockerfile`, whose `FROM` line is its one pin.
-  With no Dockerfiles, the glob stays unexpanded and is skipped.
+Each line of `mise.toml`'s `HOLDS` is `<item> <pin>: <reason>`, the item named as `report` names
+it. `report` shows a held pin with its reason and doesn't count it as trailing, and `upgrade`
+skips it.
 
 `.claude/marathon.toml` names `mise run currency` as marathon's currency command; it reads the
 network, so CI never runs it.
@@ -133,7 +146,8 @@ serves the base module and the postgres, `cmd/docinfer`, and `acceptance` module
 their own, the root's but for depguard's lists.
 
 - Test files are linted with the code they test, so the depguard rules hold them too.
-- testpackage's skip regexp is narrowed to `export_test.go`, the one white-box file allowed.
+- testpackage's skip regexp is narrowed to `export_test.go`, the one white-box file allowed in a
+  package; the root package and `postgres` each have one ([Tests](#tests)).
   `allow-packages` is narrowed from its default, `main`, so a command's tests are black-box too,
   in `main_test`: it names only the empty package name, which no package has, because an empty
   list leaves the default in force.
@@ -148,6 +162,8 @@ their own, the root's but for depguard's lists.
   Its tests add sqlate/postgres's `pgtest`. The deny entries keep the `cmd/docinfer` module out
   despite docinfer's prefix, and the test-support packages, `docinfertest`, `sqltest`, and
   `pgtest`, which import `testing`, out of the production files despite their modules' prefixes.
+  `internal/postgrestest` imports `sqltest`, so the tests' rule holds it, not the production
+  files'.
 - The `cmd/docinfer` module's files may import the standard library, docinfer's base packages,
   docproc's and go-ai's, go-cli-sdk, and go-core's packages. The deny entries keep the postgres
   module out despite docinfer's prefix, and the test-support packages, `docinfertest`, go-ai's
@@ -163,28 +179,51 @@ PostgreSQL's, the only engine's.
 
 ## Tests
 
+Each package's unit tests sit in its `test/` directory as the external test package
+`<pkg>_test`, which drives only the package's exported API, with their fixtures in
+`test/testdata/` and their `TestMain`: the root package's in `test/`, and each other package's in
+`<pkg>/test/`. The postgres module's integration-tagged suites sit in `postgres/test/` too. The
+two integration packages stay at their modules' roots: the base module's `integration/`, over
+live endpoints, and `cmd/docinfer/integration/`, over the built command.
+
+Two packages keep tests beside their source, because only a test file in a package's directory
+sees its `export_test.go`:
+
+- The root package's `export_test.go` exports the clock hook, `SetClock`, and two probes,
+  `OnWait` and `OnSlotWait`. The tests that use them sit beside it, with a `TestMain` of their
+  own.
+- `postgres`'s `export_test.go` exports `NewUnchecked`, which skips `New`'s check of the pgx
+  driver, so a test runs the cache over sqlate's scripted driver, checks the statements `Get` and
+  `Put` send, and injects database errors. Its tests sit beside it.
+
+The fixtures a package's two test packages share sit in a module-internal package:
+`internal/pipelinetest` for the root package's, `postgres/internal/postgrestest` for
+`postgres`'s. A test that reads another package's fixtures names them through a helper that
+resolves from the module's root and fails on a missing file, as `cmd/docinfer`'s `app` tests read
+`report`'s through `apptest.Testdata`, never through a relative path.
+
 The root package's tests never sleep. A test holds a request at aitest's `Gate`, and sees a
 waiter of the claim table, or a request waiting for a `Bounds` slot, through the hooks in
 `export_test.go`; an extraction's progress is coalesced by a clock the test steps per text delta.
-Every wait a test makes on a job is bounded by `failsafe`, as aitest's `Gate.Await` bounds its
-own: a stall is a finding, so a wait that runs out fails the test rather than hang it. `job`'s
-tests order a job's steps the same way, holding its index record, a content put, or an embedding
-until the test lets it go, each hold bounded by `failsafe`.
+Every wait a test makes on a job is bounded by `pipelinetest.Failsafe`, as aitest's `Gate.Await`
+bounds its own: a stall is a finding, so a wait that runs out fails the test rather than hang it.
+`job`'s tests order a job's steps the same way, holding its index record, a content put, or an
+embedding until the test lets it go, each hold bounded by their own `failsafe`.
 
-Every package's `TestMain` sets `time.Local` to Asia/Kolkata, whose offset is never zero, so a
-time the code leaves unconverted to UTC reads differently from one it converts; `time/tzdata`
+Every test package's `TestMain` sets `time.Local` to Asia/Kolkata, whose offset is never zero, so
+a time the code leaves unconverted to UTC reads differently from one it converts; `time/tzdata`
 loads the zone without the host's zoneinfo.
 
-The golden keys pin `Key`'s form under `docinfer.Version`, which names their file. Rewrite them with
-`go test . -run TestGoldenKeys -update` only with a new `Version`, never to make a changed key pass
-under the old one: a changed key misses every result held under the old, and a key of the old form
-over a new shape decodes wrong. A capability's new request version adds its identities' golden keys
-beside the old ones, whose keys stay as they were.
+The golden keys pin `Key`'s form under `docinfer.Version`, which names their file. Rewrite them
+with `go test ./test -run TestGoldenKeys -update` only with a new `Version`, never to make a
+changed key pass under the old one: a changed key misses every result held under the old, and a
+key of the old form over a new shape decodes wrong. A capability's new request version adds its
+identities' golden keys beside the old ones, whose keys stay as they were.
 
-The golden corpus of chunks, `chunk/testdata/chunks-v<Version>.json`, pins how texts are cut under
-`chunk.Version`. Rewrite it with `go test ./chunk -run TestGoldenCorpus -update` only with a new
-`chunk.Version`, never to make a changed cut pass under the old one: docinfer's Profile reports the
-version, so chunks cut differently under the same version would be taken for the old.
+The golden corpus of chunks, `chunk/test/testdata/chunks-v<Version>.json`, pins how texts are cut
+under `chunk.Version`. Rewrite it with `go test ./chunk/test -run TestGoldenCorpus -update` only
+with a new `chunk.Version`, never to make a changed cut pass under the old one: docinfer's Profile
+reports the version, so chunks cut differently under the same version would be taken for the old.
 
 `postgres`'s golden test pins every released migration as `Migrations` returns it: its name, the
 SHA-256 of its up and down texts, the files' bodies without their `--|` header, and whether it runs

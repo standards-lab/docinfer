@@ -18,6 +18,15 @@ each nested module keeps its own.
   and `chunk`'s, `job`'s, `join`'s, and `profile`'s in theirs. The root package's tests that use
   the `export_test.go` hooks stay beside it, and the fixtures its two test packages share sit in
   `internal/pipelinetest`. No exported API changes.
+- The repository's check runs as step scripts in `scripts/check/` (`go.sh`, `sqlint.sh`,
+  `lints.sh`), which `mise run check` runs in turn.
+- Agent tasks live in `.agent/mise-tasks/`, loaded only by the `agent` profile (`mise.agent.toml`,
+  under `MISE_ENV=agent`): one task per check step, and `test`, `vet`, and `lint`. A person's
+  tasks are `check`, `currency`, `upgrade`, `build`, `fmt`, `tidy`, `integration` and its
+  `integration:postgres`, and `test:integration`; `build`, `fmt`, and `tidy` are new.
+- `currency` and `upgrade` run `scripts/currency.sh`, the script go-core, go-ai, go-messaging, and
+  blobfs share, in its `report` and `upgrade` modes; `upgrade` also moves the workflows' action
+  pins, image tags, and Dockerfile pins and skips a pin the `HOLDS` list in `mise.toml` names.
 
 ## [v0.7.0] - 2026-11-28
 
