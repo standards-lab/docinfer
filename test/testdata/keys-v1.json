@@ -160,5 +160,32 @@
     },
     "content": "05efe50198a7336e8804259550c535d1dc1d195963e1ec2ed9079e2eedea25ba",
     "key": "extraction/e0000e84b7e84b1762975eabe2460c3850064ea8ff06f958a58d806c6f658692"
+  },
+  {
+    "identity": {
+      "capability": "transcription",
+      "model": "whisper-1",
+      "settings": "{\"request\":\"4\",\"mode\":\"route\",\"prompt\":\"\",\"instruction\":\"Transcribe the following speech segment in en into en text.\\n\\nFollow these specific instructions for formatting the answer:\\n* Only output the transcription, with no newlines.\\n* When transcribing numbers, write the digits, i.e. write 1.7 and not one point seven, and write 3 instead of three.\",\"language\":\"en\",\"max_tokens\":0}"
+    },
+    "content": "7ad2c3db89cdb606e85c4c67b2973074d1ca26bd8236322ac7b3611b9752e077",
+    "key": "transcription/9ee1bbd7ccec3d18037242fdaf93f32100c0376fa3d135a97dfd2950582d397c"
+  },
+  {
+    "identity": {
+      "capability": "transcription",
+      "model": "google/gemma-4-E4B-it",
+      "settings": "{\"request\":\"4\",\"mode\":\"chat\",\"prompt\":\"\",\"instruction\":\"Transcribe the following speech segment in its original language into text.\\n\\nFollow these specific instructions for formatting the answer:\\n* Only output the transcription, with no newlines.\\n* When transcribing numbers, write the digits, i.e. write 1.7 and not one point seven, and write 3 instead of three.\",\"language\":\"\",\"max_tokens\":512,\"native\":{\"temperature\":0}}"
+    },
+    "content": "7ad2c3db89cdb606e85c4c67b2973074d1ca26bd8236322ac7b3611b9752e077",
+    "key": "transcription/79dd73a11fc96f392a1c0a552ff595e1703d5a7d2b6e98a00247138e03797dbf"
+  },
+  {
+    "identity": {
+      "capability": "transcription",
+      "model": "google/gemma-4-E4B-it",
+      "settings": "{\"request\":\"4\",\"mode\":\"chat\",\"prompt\":\"Names: Ada.\",\"language\":\"English\",\"max_tokens\":512}"
+    },
+    "content": "7ad2c3db89cdb606e85c4c67b2973074d1ca26bd8236322ac7b3611b9752e077",
+    "key": "transcription/91e96bd6515910233d1bb00e9d0936d828cea223044eab6e082a77c7e42e00e7"
   }
 ]

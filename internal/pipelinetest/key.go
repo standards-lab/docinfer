@@ -3,8 +3,10 @@ package pipelinetest
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/go-ai"
 )
 
 // GoldenKey is a cache key pinned for an identity and a content SHA-256.
@@ -146,6 +148,39 @@ var GoldenKeys = []GoldenKey{
 		},
 		Content: SHA("the combined replies"),
 	},
+	{
+		Identity: docinfer.Identity{
+			Capability: docinfer.CapabilityTranscription, Model: "whisper-1",
+			Settings: `{"request":"4","mode":"route","prompt":"","instruction":` + Instruction("en") +
+				`,"language":"en","max_tokens":0}`,
+		},
+		Content: SHA("a window"),
+	},
+	{
+		Identity: docinfer.Identity{
+			Capability: docinfer.CapabilityTranscription, Model: "google/gemma-4-E4B-it",
+			Settings: `{"request":"4","mode":"chat","prompt":"","instruction":` + Instruction("") +
+				`,"language":"","max_tokens":512,"native":{"temperature":0}}`,
+		},
+		Content: SHA("a window"),
+	},
+	{
+		Identity: docinfer.Identity{
+			Capability: docinfer.CapabilityTranscription, Model: "google/gemma-4-E4B-it",
+			Settings: `{"request":"4","mode":"chat","prompt":"Names: Ada.","language":"English","max_tokens":512}`,
+		},
+		Content: SHA("a window"),
+	},
+}
+
+// Instruction returns ai.TranscriptionInstruction(language) as a JSON string, as a transcription
+// identity's settings hold it.
+func Instruction(language string) string {
+	b, err := json.Marshal(ai.TranscriptionInstruction(language))
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }
 
 // SHA returns the hex SHA-256 of s.

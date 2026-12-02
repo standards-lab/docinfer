@@ -120,7 +120,10 @@ request's construction changes, so results held under the old construction miss 
 replay. Settings are encoded with nothing escaped that JSON doesn't require, so a prompt's `<`,
 `>`, and `&` read as written, and an extraction's prompt and schema are hashed, so a key's settings
 stay small whatever their size. A windowed extraction's combine call adds its own version,
-`combine`, after the request's, and `Profile` reports it with the extraction's settings.
+`combine`, after the request's, and `Profile` reports it with the extraction's settings. A
+transcription without a prompt holds go-ai's `ai.TranscriptionInstruction` for its language as
+`instruction`, the text a chat-mode request gives the model in the prompt's place, so a change to
+go-ai's instruction misses rather than replays a transcript asked for another way.
 `checkExtract` validates the extraction request's own construction, with stand-ins for its model
 and text, so the rules for an Extract's name and schema are go-ai's alone.
 

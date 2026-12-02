@@ -50,7 +50,7 @@ func TestIdentity(t *testing.T) {
 			docinfer.Transcription{Client: route, Model: "alias", Served: "w", Prompt: "Names: Ada.", Language: "en"}.Identity(),
 			docinfer.Identity{
 				Capability: docinfer.CapabilityTranscription, Model: "w",
-				Settings: `{"request":"3","mode":"route","prompt":"Names: Ada.","language":"en","max_tokens":0}`,
+				Settings: `{"request":"4","mode":"route","prompt":"Names: Ada.","language":"en","max_tokens":0}`,
 			},
 		},
 		{
@@ -58,7 +58,8 @@ func TestIdentity(t *testing.T) {
 			docinfer.Transcription{Client: chat, Model: "alias", Served: "w"}.Identity(),
 			docinfer.Identity{
 				Capability: docinfer.CapabilityTranscription, Model: "w",
-				Settings: `{"request":"3","mode":"chat","prompt":"","language":"","max_tokens":0}`,
+				Settings: `{"request":"4","mode":"chat","prompt":"","instruction":` + pipelinetest.Instruction("") +
+					`,"language":"","max_tokens":0}`,
 			},
 		},
 		{
@@ -66,7 +67,8 @@ func TestIdentity(t *testing.T) {
 			docinfer.Transcription{Client: chat, Model: "alias", Served: "w", MaxTokens: 512}.Identity(),
 			docinfer.Identity{
 				Capability: docinfer.CapabilityTranscription, Model: "w",
-				Settings: `{"request":"3","mode":"chat","prompt":"","language":"","max_tokens":512}`,
+				Settings: `{"request":"4","mode":"chat","prompt":"","instruction":` + pipelinetest.Instruction("") +
+					`,"language":"","max_tokens":512}`,
 			},
 		},
 		{
@@ -76,7 +78,25 @@ func TestIdentity(t *testing.T) {
 			}.Identity(),
 			docinfer.Identity{
 				Capability: docinfer.CapabilityTranscription, Model: "w",
-				Settings: `{"request":"3","mode":"chat","prompt":"","language":"","max_tokens":512,"native":{"temperature":0}}`,
+				Settings: `{"request":"4","mode":"chat","prompt":"","instruction":` + pipelinetest.Instruction("") +
+					`,"language":"","max_tokens":512,"native":{"temperature":0}}`,
+			},
+		},
+		{
+			"transcription by chat in a language",
+			docinfer.Transcription{Client: chat, Model: "alias", Served: "w", Language: "English"}.Identity(),
+			docinfer.Identity{
+				Capability: docinfer.CapabilityTranscription, Model: "w",
+				Settings: `{"request":"4","mode":"chat","prompt":"","instruction":` + pipelinetest.Instruction("English") +
+					`,"language":"English","max_tokens":0}`,
+			},
+		},
+		{
+			"transcription by chat with a prompt",
+			docinfer.Transcription{Client: chat, Model: "alias", Served: "w", Prompt: "Names: Ada.", Language: "English"}.Identity(),
+			docinfer.Identity{
+				Capability: docinfer.CapabilityTranscription, Model: "w",
+				Settings: `{"request":"4","mode":"chat","prompt":"Names: Ada.","language":"English","max_tokens":0}`,
 			},
 		},
 		{
@@ -98,6 +118,39 @@ func TestIdentity(t *testing.T) {
 	for _, tc := range cases {
 		if tc.got != tc.want {
 			t.Errorf("%s: Identity\n %+v, want\n %+v", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
+func TestTranscriptionKeyMissesRequest3(t *testing.T) {
+	chat := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeChat)
+	route := pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeRoute)
+	content := pipelinetest.SHA("a window")
+	for _, tc := range []struct {
+		name     string
+		t        docinfer.Transcription
+		request3 string
+	}{
+		{
+			"by chat", docinfer.Transcription{Client: chat, Model: "audio", Served: "w", MaxTokens: 512},
+			`{"request":"3","mode":"chat","prompt":"","language":"","max_tokens":512}`,
+		},
+		{
+			"by chat in a language", docinfer.Transcription{Client: chat, Model: "audio", Served: "w", Language: "English"},
+			`{"request":"3","mode":"chat","prompt":"","language":"English","max_tokens":0}`,
+		},
+		{
+			"by chat with a prompt", docinfer.Transcription{Client: chat, Model: "audio", Served: "w", Prompt: "Names: Ada."},
+			`{"request":"3","mode":"chat","prompt":"Names: Ada.","language":"","max_tokens":0}`,
+		},
+		{
+			"by route", docinfer.Transcription{Client: route, Model: "audio", Served: "w", Language: "en"},
+			`{"request":"3","mode":"route","prompt":"","language":"en","max_tokens":0}`,
+		},
+	} {
+		old := docinfer.Identity{Capability: docinfer.CapabilityTranscription, Model: "w", Settings: tc.request3}
+		if docinfer.Key(tc.t.Identity(), content) == docinfer.Key(old, content) {
+			t.Errorf("%s: the key is request 3's, so a transcript held under it would replay", tc.name)
 		}
 	}
 }
@@ -152,6 +205,10 @@ func TestGoldenKeysAreIdentities(t *testing.T) {
 			Client: pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeChat), Model: "audio", Served: "google/gemma-4-E4B-it",
 			MaxTokens: 512, Native: jsontext.Value(`{"temperature": 0}`),
 		}.Identity(),
+		docinfer.Transcription{
+			Client: pipelinetest.NewClient(t, "http://localhost/v1", ai.TranscribeChat), Model: "audio", Served: "google/gemma-4-E4B-it",
+			Prompt: "Names: Ada.", Language: "English", MaxTokens: 512,
+		}.Identity(),
 		extraction.Identity(extract),
 		docinfer.Embeddings{Client: route, Model: "embedding", Served: "text-embedding-3-small"}.Identity(),
 		sampledVision.Identity(),
@@ -184,7 +241,8 @@ func TestProfile(t *testing.T) {
 		VisionLayerWords: 40,
 		Transcription: &docinfer.Identity{
 			Capability: docinfer.CapabilityTranscription, Model: "org/transcription-1",
-			Settings: `{"request":"3","mode":"route","prompt":"","language":"en","max_tokens":0}`,
+			Settings: `{"request":"4","mode":"route","prompt":"","instruction":` + pipelinetest.Instruction("en") +
+				`,"language":"en","max_tokens":0}`,
 		},
 		Extraction: &docinfer.Identity{
 			Capability: docinfer.CapabilityExtraction, Model: "org/extraction-1",

@@ -9,9 +9,23 @@ each nested module keeps its own.
 
 ## [Unreleased]
 
+## [v0.8.0] - 2026-12-02
+
+This release keys a transcript by the instruction go-ai v0.7.0 gives the model, so every
+transcript held before misses once and is transcribed again with the instruction before the clip.
+
 ### Changed
 
-- The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
+- Transcription's request version is "4" and its identity settings gain `"instruction"` after
+  `"prompt"` when `Prompt` is empty: go-ai's `ai.TranscriptionInstruction` for `Language`, the
+  instruction a chat-mode request gives the model in its place, so a change to it in go-ai misses:
+  `{"request","mode","prompt","instruction","language","max_tokens","native"}`. Its keys and
+  `Pipeline.Profile` change, so every transcript held under "3" misses once, including one cached
+  from go-ai v0.6.0's chat-mode request, which sent the clip before the instruction; `Version`
+  stays "1", since `Held`'s shape is unchanged.
+- The module requires go-ai v0.7.0, whose chat-mode `Transcribe` sends the instruction before the
+  clip.
+- The module requires docproc v0.13.0; docinfer's use of its API is unchanged, with
   `dispatch.Version` "1" and run-directory schema "2" as before.
 - Each package's unit tests sit in its `test/` directory as an external test package
   (`<pkg>/test/*_test.go`), with its fixtures in `test/testdata/`: the root package's in `test/`,
@@ -412,7 +426,8 @@ extraction, and the integration tier are new.
   release workflow, which makes a GitHub release from `CHANGELOG.md` for a `v*` tag and from
   `<module>/CHANGELOG.md` for a `<module>/v*` tag.
 
-[Unreleased]: https://github.com/standards-lab/docinfer/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/standards-lab/docinfer/compare/v0.8.0...HEAD
+[v0.8.0]: https://github.com/standards-lab/docinfer/compare/v0.7.0...v0.8.0
 [v0.7.0]: https://github.com/standards-lab/docinfer/compare/v0.6.0...v0.7.0
 [v0.6.0]: https://github.com/standards-lab/docinfer/compare/v0.5.0...v0.6.0
 [v0.5.0]: https://github.com/standards-lab/docinfer/compare/v0.4.0...v0.5.0
