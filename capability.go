@@ -14,7 +14,7 @@ import (
 
 const (
 	visionRequest        = "2"
-	transcriptionRequest = "3"
+	transcriptionRequest = "4"
 	extractionRequest    = "2"
 	embeddingRequest     = "1"
 )
@@ -100,25 +100,33 @@ type Transcription struct {
 }
 
 type transcriptionSettings struct {
-	Request   string               `json:"request"`
-	Mode      ai.TranscriptionMode `json:"mode"`
-	Prompt    string               `json:"prompt"`
-	Language  string               `json:"language"`
-	MaxTokens int                  `json:"max_tokens"`
-	Native    jsontext.Value       `json:"native,omitempty"`
+	Request     string               `json:"request"`
+	Mode        ai.TranscriptionMode `json:"mode"`
+	Prompt      string               `json:"prompt"`
+	Instruction string               `json:"instruction,omitempty"`
+	Language    string               `json:"language"`
+	MaxTokens   int                  `json:"max_tokens"`
+	Native      jsontext.Value       `json:"native,omitempty"`
 }
 
 // Identity returns transcription's identity: its capability, Served, and settings, the JSON
-// {"request","mode","prompt","language","max_tokens","native"} in that member order, "native"
-// there only when Native is set, canonical as in [Vision.Identity]. The mode is the Client's
-// TranscriptionMode, "route" or "chat", read from the client so the key can't disagree with how
-// the client transcribes; Client must be set. Native must be one [New] accepts.
+// {"request","mode","prompt","instruction","language","max_tokens","native"} in that member order,
+// "instruction" there only when Prompt is empty, and "native" only when Native is set, canonical as
+// in [Vision.Identity]. The mode is the Client's TranscriptionMode, "route" or "chat", read from the
+// client so the key can't disagree with how the client transcribes; Client must be set. The
+// instruction is go-ai's ai.TranscriptionInstruction for Language, the one a chat-mode request
+// gives the model in place of an empty Prompt, so a change to it in go-ai misses. Native must be
+// one [New] accepts.
 func (t Transcription) Identity() Identity {
+	var instruction string
+	if t.Prompt == "" {
+		instruction = ai.TranscriptionInstruction(t.Language)
+	}
 	return Identity{
 		Capability: CapabilityTranscription,
 		Model:      t.Served,
 		Settings: encodeSettings(transcriptionSettings{
-			transcriptionRequest, t.Client.TranscriptionMode(), t.Prompt, t.Language, t.MaxTokens,
+			transcriptionRequest, t.Client.TranscriptionMode(), t.Prompt, instruction, t.Language, t.MaxTokens,
 			canonical(t.Native),
 		}),
 	}
