@@ -14,6 +14,7 @@ the postgres module keep their own.
 
 - The module requires docproc v0.12.0; docinfer's use of its API is unchanged, with
   `dispatch.Version` "1" and run-directory schema "2" as before.
+- The module requires go-core v0.15.0.
 - Each internal package's unit tests sit in its `test/` directory as an external test package
   (`internal/<pkg>/test/*_test.go`), `report`'s fixtures in `internal/report/test/testdata/`, and
   `internal/apptest` gains `Testdata`, which names another package's fixtures from the module's
