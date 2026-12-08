@@ -65,7 +65,7 @@ check_secret_keys() {
   local file
   while IFS= read -r file; do
     refuse "$file holds an age secret key; remove it from the file and from history, and generate a new identity, since the old one is exposed"
-  done < <(git grep -lE 'AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}')
+  done < <(git grep -lE 'AGE-SECRET-KEY-(PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}')
 }
 
 check_local_ignored() {
