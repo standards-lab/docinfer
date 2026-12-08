@@ -12,7 +12,9 @@ the postgres module keep their own.
 
 ### Changed
 
-- The module requires docproc v0.13.0; docinfer's use of its API is unchanged, with
+- The module requires docinfer v0.8.0, whose transcription request version is "4", so every
+  transcript held in the cache misses once and is transcribed again.
+- The module requires docproc v0.14.0; docinfer's use of its API is unchanged, with
   `dispatch.Version` "1" and run-directory schema "2" as before.
 - The module requires go-ai v0.7.0.
 - The module requires go-core v0.15.0.
