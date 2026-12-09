@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # lint-secrets checks the repository's fnox configuration without a decryption key: every secret
-# in a tracked fnox.toml has a description, every age-provider value is age ciphertext, no tracked
-# file holds an age secret key, and git ignores and doesn't track fnox.local.toml or
-# .fnox.local.toml. It needs git, jq, and mise's pinned mikefarah yq, reads no network, writes
-# nothing, and exits non-zero on any failure.
+# in a tracked fnox.toml has a description, every age-provider value is age ciphertext, every age
+# provider's recipients are post-quantum, no tracked file holds an age secret key, and git ignores
+# and doesn't track fnox.local.toml or .fnox.local.toml. It needs git, jq, and mise's pinned
+# mikefarah yq, reads no network, writes nothing, and exits non-zero on any failure.
 # See docs/development.md
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit
@@ -44,12 +44,41 @@ secrets_of() {
     | @tsv'
 }
 
+recipients_of() {
+  "$yq" -p toml -o json '.' "$1" | jq -r '
+    [{scope: "providers", options: "", providers: .providers}]
+      + [(.profiles // {}) | to_entries[]
+         | {scope: "profiles.\(.key).providers", options: "-P \(.key) ", providers: .value.providers}]
+    | .[] | .scope as $scope | .options as $options
+    | (.providers // {}) | to_entries[] | select(.value.type == "age")
+    | "\($scope).\(.key).recipients" as $list | "\($options)-p \(.key)" as $selection
+    | (.value.recipients // {}) | to_entries[]
+    | [$list, (.key | if type == "number" then "[\(.)]" else ".\(.)" end), $selection,
+       (.value | tostring | startswith("age1pq1") | tostring)]
+    | @tsv'
+}
+
+check_recipients() {
+  local file=$1 rows list name selection post_quantum
+  if ! rows=$(recipients_of "$file"); then
+    refuse "$file: an age provider's recipients do not read; write them as a table of names, [providers.<provider>.recipients] with <device> = \"age1pq1...\""
+    return
+  fi
+  [[ -n $rows ]] || return
+  while IFS=$'\t' read -r list name selection post_quantum; do
+    if [[ $post_quantum != true ]]; then
+      refuse "$file: $list$name is not a post-quantum recipient; replace it with the device's post-quantum public key, which starts age1pq1, along with every other such recipient in $list, since age refuses a mix, then run fnox -c ./$file reencrypt $selection --force"
+    fi
+  done <<<"$rows"
+}
+
 check_config() {
   local file=$1 rows scope name described age ciphertext
   if ! rows=$(secrets_of "$file"); then
     refuse "$file does not parse as fnox TOML; fix the syntax yq reports above"
     return
   fi
+  check_recipients "$file"
   [[ -n $rows ]] || return
   while IFS=$'\t' read -r scope name described age ciphertext; do
     if [[ $described != true ]]; then
@@ -65,7 +94,7 @@ check_secret_keys() {
   local file
   while IFS= read -r file; do
     refuse "$file holds an age secret key; remove it from the file and from history, and generate a new identity, since the old one is exposed"
-  done < <(git grep -lE 'AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}')
+  done < <(git grep -lE 'AGE-SECRET-KEY-(PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}')
 }
 
 check_local_ignored() {

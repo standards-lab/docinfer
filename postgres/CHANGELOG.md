@@ -12,6 +12,7 @@ keeps its own.
 
 ### Changed
 
+- The module requires docinfer v0.8.0.
 - The module's tests sit in its `test/` directory as an external test package
   (`test/*_test.go`). The tests that use the `export_test.go` hook stay beside it, and the
   fixtures its two test packages share sit in `internal/postgrestest`. No exported API changes.

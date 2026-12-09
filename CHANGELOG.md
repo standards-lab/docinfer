@@ -9,6 +9,11 @@ each nested module keeps its own.
 
 ## [Unreleased]
 
+### Changed
+
+- The module requires docproc v0.14.0; docinfer's use of its API is unchanged, with
+  `dispatch.Version` "1" and run-directory schema "2" as before.
+
 ## [v0.8.0] - 2026-12-02
 
 This release keys a transcript by the instruction go-ai v0.7.0 gives the model, so every
