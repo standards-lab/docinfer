@@ -1,8 +1,8 @@
-github.com/standards-lab/docproc v0.14.0 h1:cEHtNHw15XOkltb5QdTaR6xw4ZUyKq7Nn0gHrLYP7yk=
-github.com/standards-lab/docproc v0.14.0/go.mod h1:ZA8JYQPooA6YA84b00Lpu5AiSL2VSj/u7QnenltqVBA=
+github.com/standards-lab/docproc v0.14.1 h1:H5Qz4eD32rzpQWmtgHK4fS414tdHWP8AH6zIZgXqYfg=
+github.com/standards-lab/docproc v0.14.1/go.mod h1:wJVN3rxSXAu7Sv9uvfurNMYVRS79sohvZBqqtEKBgqU=
 github.com/standards-lab/go-ai v0.7.0 h1:Ayo8qx/CZuamjQsSC6OlLavDEr6g0zawrsmh9OuiS74=
 github.com/standards-lab/go-ai v0.7.0/go.mod h1:pV86x+WfbHQVODMM8cPgtg+nchY/Gj8QkJBHzCDrdpE=
 github.com/standards-lab/go-core v0.15.0 h1:yYjuUDlI7CupvtHJMT9Db7dAzNug3QJPGAEVruhIJI8=
 github.com/standards-lab/go-core v0.15.0/go.mod h1:Yl/R+gM9YWczsePBCKXdPGh3FSdZ/5i8SapLIh3BDHU=
-golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
-golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=
+golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
+golang.org/x/text v0.45.0/go.mod h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=

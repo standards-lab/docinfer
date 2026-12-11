@@ -9,10 +9,23 @@ each nested module keeps its own.
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-11
+
+This release requires docproc v0.14.1, which routes less content as text. docinfer's own API is
+unchanged.
+
 ### Changed
 
-- The module requires docproc v0.14.0; docinfer's use of its API is unchanged, with
-  `dispatch.Version` "1" and run-directory schema "2" as before.
+- **Breaking:** the module requires docproc v0.14.1, from v0.13.0, so a host that upgrades docinfer
+  gets docproc v0.14.0's narrower test for text in its own docproc dispatch. Content of no routed
+  signature now routes as `route.Text` only when its first `route.HeadLen` bytes are valid UTF-8 or
+  windows-1252 and hold no control byte other than tab, line feed, form feed, or carriage return. A
+  log holding terminal escapes, for example, no longer does. A byte order mark still makes content
+  text. [docproc's changelog](https://github.com/standards-lab/docproc/blob/v0.14.1/CHANGELOG.md)
+  gives the full test. docinfer uses docproc's API as before, with `dispatch.Version` "1" and
+  run-directory schema "2".
+- `mise run currency` also reports each module's `toolchain` line and the module of each `tool`
+  line, such as `postgres`'s sqlint. `mise run upgrade` removes the first and moves the second.
 
 ## [v0.8.0] - 2026-12-02
 
@@ -431,7 +444,8 @@ extraction, and the integration tier are new.
   release workflow, which makes a GitHub release from `CHANGELOG.md` for a `v*` tag and from
   `<module>/CHANGELOG.md` for a `<module>/v*` tag.
 
-[Unreleased]: https://github.com/standards-lab/docinfer/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/standards-lab/docinfer/compare/v0.9.0...HEAD
+[v0.9.0]: https://github.com/standards-lab/docinfer/compare/v0.8.0...v0.9.0
 [v0.8.0]: https://github.com/standards-lab/docinfer/compare/v0.7.0...v0.8.0
 [v0.7.0]: https://github.com/standards-lab/docinfer/compare/v0.6.0...v0.7.0
 [v0.6.0]: https://github.com/standards-lab/docinfer/compare/v0.5.0...v0.6.0

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/standards-lab/docinfer/cmd/docinfer/integration"
 )
 
 type role string
@@ -142,6 +144,20 @@ func capabilities(eps map[role]endpoint) []capability {
 		caps = append(caps, capability{name: "extraction", role: agent})
 	}
 	return caps
+}
+
+func mediaOf(t testing.TB, caps []capability) map[string][]byte {
+	t.Helper()
+	media := map[string][]byte{}
+	for _, c := range caps {
+		switch c.name {
+		case "vision":
+			media["shapes.png"] = integration.Media(t, "shapes.png")
+		case "transcription":
+			media["phrase.wav"] = integration.Media(t, "phrase.wav")
+		}
+	}
+	return media
 }
 
 func env(vars map[string]string) func(string) string {

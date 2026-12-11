@@ -2,9 +2,9 @@
 
 The media docinfer's integration tier sends through `Pipeline.Run` to the vision and audio
 endpoints. Both files are go-ai's, copied unchanged from its `integration/testdata` at tag
-`v0.4.0` (https://github.com/standards-lab/go-ai), the release docinfer requires, under the same
-Apache-2.0 license as this repository. go-ai's `integration/testdata/README.md` tells where they
-were made, in spike-harness-driver, and how:
+`v0.4.0` (https://github.com/standards-lab/go-ai), under the same Apache-2.0 license as this
+repository. go-ai's `integration/testdata/README.md` tells where they were made, in
+spike-harness-driver, and how:
 
 - `shapes.png`: a red circle, a blue square, and a green triangle on white, 480 pixels square.
   `TestVision` runs it as an image output, wanting a described, non-empty text.

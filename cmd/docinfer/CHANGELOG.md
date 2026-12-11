@@ -23,6 +23,10 @@ the postgres module keep their own.
   `internal/apptest` gains `Testdata`, which names another package's fixtures from the module's
   root. The built-binary tier stays in `integration/`. The command line, output directory, and
   exit codes are unchanged.
+- The integration suite's run scenario skips when it needs an image or audio file and the base
+  module's `integration/testdata` directory is absent, as it is when the module is unpacked from
+  its zip. It skips before it sends any request, and names the directory. When the directory is
+  present and the file is missing, the scenario still fails.
 - `mise run build` at the repository root writes the docinfer command to the git-ignored
   `bin/docinfer`.
 

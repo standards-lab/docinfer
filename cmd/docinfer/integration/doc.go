@@ -7,6 +7,7 @@
 //   - [Main] is the suite's TestMain: it clears the DOCINFER_ environment and builds the command
 //     once per run.
 //   - [Run] runs the built program once with its arguments and returns its processtest.Result.
+//   - [Media] returns the contents of a medium the suite sends, an image or an audio clip.
 //
 // The tier runs from `mise run test:integration`. The harness is untagged, so the unit tier
 // type-checks it on every check; the suite files carry the integration tag.
@@ -37,4 +38,8 @@
 // layer_words' starting value, extraction's line when it runs, and the report's index, whose
 // path the run prints last; then report over the same directory to exit 0 and print the same
 // path. Each run is bounded by processtest's Failsafe.
+//
+// With vision or transcription configured, the scenario reads its media through [Media] before it
+// sends any request, so it skips where the base module's integration/testdata is absent. With
+// neither, it needs no medium, and doesn't skip for one.
 package integration

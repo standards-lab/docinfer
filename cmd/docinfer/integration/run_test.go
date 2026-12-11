@@ -31,8 +31,6 @@ import (
 
 const probeTimeout = time.Minute
 
-const media = "../../../integration/testdata"
-
 const noteText = "The access code is seven four two nine. It opens the side door of the depot on weekdays."
 
 var layerText = strings.Repeat(noteText+" ", 6)
@@ -40,6 +38,7 @@ var layerText = strings.Repeat(noteText+" ", 6)
 func TestCLI_RunAndReport(t *testing.T) {
 	eps := liveEndpoints(t)
 	caps := capabilities(eps)
+	media := mediaOf(t, caps)
 	for r, ep := range eps {
 		if r != tokenize {
 			ep.model, ep.served = model(t, r, ep)
@@ -49,7 +48,7 @@ func TestCLI_RunAndReport(t *testing.T) {
 	configDir := writeConfig(t, compose(eps, caps, dimensions(t, eps[embedding])))
 	root := t.TempDir()
 	docproc, out := filepath.Join(root, "docproc"), filepath.Join(root, "out")
-	writeDocprocRun(t, docproc, caps)
+	writeDocprocRun(t, docproc, caps, media)
 	args := []string{"run", docproc, "--out", out, "--report", "--config", configDir}
 	extracts := slices.ContainsFunc(caps, func(c capability) bool { return c.name == "extraction" })
 	if extracts {
@@ -212,7 +211,7 @@ func writeConfig(t *testing.T, files configFiles) string {
 	return dir
 }
 
-func writeDocprocRun(t *testing.T, root string, caps []capability) {
+func writeDocprocRun(t *testing.T, root string, caps []capability, media map[string][]byte) {
 	t.Helper()
 	d, err := rundir.Create(root)
 	if err != nil {
@@ -248,7 +247,7 @@ func writeDocprocRun(t *testing.T, root string, caps []capability) {
 	for _, c := range caps {
 		switch c.name {
 		case "vision":
-			input("/in/shapes.png", readMedia(t, "shapes.png"),
+			input("/in/shapes.png", media["shapes.png"],
 				dispatch.Output{Kind: dispatch.ImageOutput, Name: "image", MediaType: "image/png"})
 			scan := []byte("scan.pdf")
 			part := dispatch.Part{ID: "/", Name: "scan.pdf", Size: int64(len(scan)), SHA256: put(scan)}
@@ -258,11 +257,11 @@ func writeDocprocRun(t *testing.T, root string, caps []capability) {
 				schema.Event{Kind: schema.OutputEvent, Input: "/in/scan.pdf", Part: part, Stage: document,
 					Output: &dispatch.Output{Kind: dispatch.TextOutput, Name: "text", MediaType: "text/plain", SHA256: put([]byte(layerText)), Meta: page}},
 				schema.Event{Kind: schema.OutputEvent, Input: "/in/scan.pdf", Part: part, Stage: document,
-					Output: &dispatch.Output{Kind: dispatch.ImageOutput, Name: "image", MediaType: "image/png", SHA256: put(readMedia(t, "shapes.png")), Meta: page}},
+					Output: &dispatch.Output{Kind: dispatch.ImageOutput, Name: "image", MediaType: "image/png", SHA256: put(media["shapes.png"]), Meta: page}},
 				schema.Event{Kind: schema.PartEvent, Input: "/in/scan.pdf", Part: part, Stage: document, Outcome: dispatch.Prepared, Outputs: 2},
 			)
 		case "transcription":
-			input("/in/phrase.wav", readMedia(t, "phrase.wav"),
+			input("/in/phrase.wav", media["phrase.wav"],
 				dispatch.Output{Kind: dispatch.AudioOutput, Name: "window", MediaType: "audio/wav",
 					Meta: map[string]string{dispatch.MetaWindow: "0"}})
 		}
@@ -270,15 +269,6 @@ func writeDocprocRun(t *testing.T, root string, caps []capability) {
 	if err := r.End(nil); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func readMedia(t *testing.T, name string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(media, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
 }
 
 type manifest struct {
