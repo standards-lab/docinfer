@@ -65,17 +65,17 @@ tool is a `mise install` away.
 ## Currency
 
 `mise run currency` and `mise run upgrade` run `scripts/currency.sh report` and `upgrade`, the
-script go-core, go-ai, go-messaging, and blobfs share, byte-identical. Both scan the mise tools,
-each module's `go` directive (against the current Go minor) and direct requirements, the
-workflows' action pins, the image lines of the compose files and workflows, each compose
-Dockerfile's `FROM` tag, and each compose Dockerfile's `ARG <NAME>_VERSION` that names a GitHub
-repository's tag. `report` prints one line for each pin that trails, reads the network, writes
-nothing, and exits 1 when any it lists is not held. `upgrade` moves every trailing pin but a held
-one: the mise pins first, so the modules then move under the Go just pinned; then each module's
-`go` directive, with no `toolchain` line, and its direct requirements, with a tidy; then the
-action pins, image tags, and Dockerfile pins. Neither scans a tool module, such as `postgres`'s
-sqlint, which is an indirect requirement; it moves with `go get` by hand. crane lists an image's
-tags; it is development-time, as jq is, and no CI job installs either.
+script sqlate, blobfs, go-core, go-ai, and go-messaging share, byte-identical. Both scan the mise
+tools; each module's `go` directive (against the current Go minor), `toolchain` line, direct
+requirements, and the module of each `tool` line, such as `postgres`'s sqlint; the workflows'
+action pins; the image lines of the compose files and workflows; each compose Dockerfile's `FROM`
+tag; and each compose Dockerfile's `ARG <NAME>_VERSION` that names a GitHub repository's tag.
+`report` prints one line for each pin that trails, reads the network, writes nothing, and exits 1
+when any it lists is not held. A `toolchain` line always trails, since a module should carry none.
+`upgrade` moves every trailing pin but a held one: the mise pins first, so the modules then move
+under the Go just pinned; then each module's `go` directive, with no `toolchain` line, and its
+direct and tool requirements, with a tidy; then the action pins, image tags, and Dockerfile pins.
+crane lists an image's tags; it is development-time, as jq is, and no CI job installs either.
 
 Each line of `mise.toml`'s `HOLDS` is `<item> <pin>: <reason>`, the item named as `report` names
 it. `report` shows a held pin with its reason and doesn't count it as trailing, and `upgrade`
