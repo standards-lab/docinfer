@@ -1,7 +1,10 @@
 package integration
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,4 +35,29 @@ func Main(m *testing.M) {
 func Run(t testing.TB, args ...string) processtest.Result {
 	t.Helper()
 	return processtest.Run(t, processtest.Cmd{Args: args})
+}
+
+const mediaDir = "../../../integration/testdata"
+
+// Media returns the contents of the integration medium name, such as
+// shapes.png, read in place from the base module's integration/testdata.
+// When that directory is absent, as it is beside the command's module zip,
+// Media skips t, naming the directory; when the directory is present and
+// name can't be read from it, Media fails t, naming the file.
+func Media(t testing.TB, name string) []byte {
+	t.Helper()
+	dir, err := filepath.Abs(mediaDir)
+	if err != nil {
+		t.Fatalf("media %s: %v", name, err)
+	}
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("media %s: no media directory at %s, as beside the command's module zip", name, dir)
+	} else if err != nil {
+		t.Fatalf("media %s: %v", name, err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("media %s: the media directory %s is present, and %s isn't read: %v", name, dir, name, err)
+	}
+	return b
 }
