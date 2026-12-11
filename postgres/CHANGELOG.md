@@ -10,9 +10,20 @@ keeps its own.
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-12-11
+
+This release requires sqlate v0.9.0 and its PostgreSQL dialect v0.10.0, whose counted pages break
+an importer that reads one. The module's exported API is unchanged.
+
 ### Changed
 
-- The module requires docinfer v0.8.0.
+- **Breaking:** the module requires sqlate v0.9.0 and its PostgreSQL dialect v0.10.0. Their counted
+  page takes its total from a one-row `COUNT(*)` joined to the page, in place of
+  `COUNT(*) OVER ()`. This module reads no counted page, so it adapts nothing, but an importer
+  shares the versions. [sqlate's
+  changelog](https://github.com/standards-lab/sqlate/blob/v0.9.0/CHANGELOG.md) gives the migration.
+- The module requires docinfer v0.9.0, whose docproc v0.14.1 routes less content as text. The
+  cache itself is unaffected.
 - The module's tests sit in its `test/` directory as an external test package
   (`test/*_test.go`). The tests that use the `export_test.go` hook stay beside it, and the
   fixtures its two test packages share sit in `internal/postgrestest`. No exported API changes.
@@ -92,7 +103,8 @@ The first release. The module is new: the spike has no PostgreSQL cache to copy.
   value are refused, matching `docinfer.ErrRequest`, and an ended context with its own error,
   before any query.
 
-[Unreleased]: https://github.com/standards-lab/docinfer/compare/postgres/v0.1.5...HEAD
+[Unreleased]: https://github.com/standards-lab/docinfer/compare/postgres/v0.2.0...HEAD
+[v0.2.0]: https://github.com/standards-lab/docinfer/compare/postgres/v0.1.5...postgres/v0.2.0
 [v0.1.5]: https://github.com/standards-lab/docinfer/compare/postgres/v0.1.4...postgres/v0.1.5
 [v0.1.4]: https://github.com/standards-lab/docinfer/compare/postgres/v0.1.3...postgres/v0.1.4
 [v0.1.3]: https://github.com/standards-lab/docinfer/compare/postgres/v0.1.2...postgres/v0.1.3

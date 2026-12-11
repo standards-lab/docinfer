@@ -10,14 +10,18 @@ the postgres module keep their own.
 
 ## [Unreleased]
 
+## [v0.5.1] - 2026-12-11
+
+This release requires docinfer v0.9.0. After the upgrade, every cached transcript misses once and is
+transcribed again. The command line, output directory, and exit codes are unchanged.
+
 ### Changed
 
-- The module requires docinfer v0.8.0, whose transcription request version is "4", so every
-  transcript held in the cache misses once and is transcribed again.
-- The module requires docproc v0.14.0; docinfer's use of its API is unchanged, with
+- The module requires docinfer v0.9.0. Since docinfer v0.8.0 the transcription request version is
+  "4", so every transcript held in the cache misses once and is transcribed again.
+- The module requires docproc v0.14.1; docinfer's use of its API is unchanged, with
   `dispatch.Version` "1" and run-directory schema "2" as before.
-- The module requires go-ai v0.7.0.
-- The module requires go-core v0.15.0.
+- The module requires go-ai v0.7.0, go-cli-sdk v0.5.0, and go-core v0.15.0.
 - Each internal package's unit tests sit in its `test/` directory as an external test package
   (`internal/<pkg>/test/*_test.go`), `report`'s fixtures in `internal/report/test/testdata/`, and
   `internal/apptest` gains `Testdata`, which names another package's fixtures from the module's
@@ -302,7 +306,8 @@ go-cli-sdk-template template/v0.3.1 to the design in `context/command.md`.
   the report's index to be printed. A role whose variable is unset is left out of the run, and
   with `AI_EMBEDDING_BASE_URL` unset the scenario skips.
 
-[Unreleased]: https://github.com/standards-lab/docinfer/compare/cmd/docinfer/v0.5.0...HEAD
+[Unreleased]: https://github.com/standards-lab/docinfer/compare/cmd/docinfer/v0.5.1...HEAD
+[v0.5.1]: https://github.com/standards-lab/docinfer/compare/cmd/docinfer/v0.5.0...cmd/docinfer/v0.5.1
 [v0.5.0]: https://github.com/standards-lab/docinfer/compare/cmd/docinfer/v0.4.1...cmd/docinfer/v0.5.0
 [v0.4.1]: https://github.com/standards-lab/docinfer/compare/cmd/docinfer/v0.4.0...cmd/docinfer/v0.4.1
 [v0.4.0]: https://github.com/standards-lab/docinfer/compare/cmd/docinfer/v0.3.0...cmd/docinfer/v0.4.0
