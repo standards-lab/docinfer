@@ -2,11 +2,10 @@ package integration_test
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -121,9 +120,10 @@ func TestMediaOf_ReadsWhatTheRunSends(t *testing.T) {
 	mediaLayout(t, "shapes.png", "phrase.wav")
 	eps := map[role]endpoint{embedding: {}, vision: {}, audio: {}}
 
-	got := slices.Sorted(maps.Keys(mediaOf(t, capabilities(eps))))
+	got := mediaOf(t, capabilities(eps))
 
-	if want := []string{"phrase.wav", "shapes.png"}; !slices.Equal(got, want) {
-		t.Errorf("mediaOf read %q, want %q", got, want)
+	want := map[string][]byte{"shapes.png": []byte("shapes.png"), "phrase.wav": []byte("phrase.wav")}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mediaOf = %q, want %q", got, want)
 	}
 }
