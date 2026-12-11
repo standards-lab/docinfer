@@ -11,20 +11,21 @@ each nested module keeps its own.
 
 ## [v0.9.0] - 2026-12-11
 
-This release requires docproc v0.14.1, whose routing reads less content as text. docinfer's own API
-is unchanged.
+This release requires docproc v0.14.1, which routes less content as text. docinfer's own API is
+unchanged.
 
 ### Changed
 
-- **Breaking:** the module requires docproc v0.14.1, from v0.13.0. Since docproc v0.14.0, content of
-  no routed signature is text only when its first `route.HeadLen` bytes hold no control byte, other
-  than tab, line feed, form feed, or carriage return, and are valid UTF-8 or windows-1252; a byte
-  order mark still makes content text. Content that fails, such as a log holding terminal escapes,
-  no longer routes `route.Text`. A host that upgrades docinfer gets that routing in its own docproc
-  dispatch, though docinfer's exported API is unchanged. docinfer's use of docproc's API is
-  unchanged too, with `dispatch.Version` "1" and run-directory schema "2" as before.
-- `currency` and `upgrade` also report and move each module's `toolchain` line, which upgrade
-  removes, and the module of each `tool` line, such as `postgres`'s sqlint.
+- **Breaking:** the module requires docproc v0.14.1, from v0.13.0, so a host that upgrades docinfer
+  gets docproc v0.14.0's narrower test for text in its own docproc dispatch. Content of no routed
+  signature now routes as `route.Text` only when its first `route.HeadLen` bytes are valid UTF-8 or
+  windows-1252 and hold no control byte other than tab, line feed, form feed, or carriage return. A
+  log holding terminal escapes, for example, no longer does. A byte order mark still makes content
+  text. [docproc's changelog](https://github.com/standards-lab/docproc/blob/v0.14.1/CHANGELOG.md)
+  gives the full test. docinfer uses docproc's API as before, with `dispatch.Version` "1" and
+  run-directory schema "2".
+- `mise run currency` also reports each module's `toolchain` line and the module of each `tool`
+  line, such as `postgres`'s sqlint. `mise run upgrade` removes the first and moves the second.
 
 ## [v0.8.0] - 2026-12-02
 

@@ -64,18 +64,27 @@ tool is a `mise install` away.
 
 ## Currency
 
-`mise run currency` and `mise run upgrade` run `scripts/currency.sh report` and `upgrade`, the
-script sqlate, blobfs, go-core, go-ai, and go-messaging share, byte-identical. Both scan the mise
-tools; each module's `go` directive (against the current Go minor), `toolchain` line, direct
-requirements, and the module of each `tool` line, such as `postgres`'s sqlint; the workflows'
-action pins; the image lines of the compose files and workflows; each compose Dockerfile's `FROM`
-tag; and each compose Dockerfile's `ARG <NAME>_VERSION` that names a GitHub repository's tag.
+`mise run currency` and `mise run upgrade` run `scripts/currency.sh report` and `upgrade`. The
+script is a byte-identical copy of
+[sqlate's](https://github.com/standards-lab/sqlate/blob/main/scripts/currency.sh), so a fix is made
+there and copied here. Both modes scan the same pins:
+
+- the mise tools;
+- each module's `go` directive, against the current Go minor, its `toolchain` line, its direct
+  requirements, and the module of each `tool` line, such as `postgres`'s sqlint;
+- the workflows' action pins, and the image lines of the compose files and workflows;
+- each compose Dockerfile's `FROM` tag, and each `ARG <NAME>_VERSION` in it that names a GitHub
+  repository's tag.
+
 `report` prints one line for each pin that trails, reads the network, writes nothing, and exits 1
 when any it lists is not held. A `toolchain` line always trails, since a module should carry none.
-`upgrade` moves every trailing pin but a held one: the mise pins first, so the modules then move
-under the Go just pinned; then each module's `go` directive, with no `toolchain` line, and its
-direct and tool requirements, with a tidy; then the action pins, image tags, and Dockerfile pins.
-crane lists an image's tags; it is development-time, as jq is, and no CI job installs either.
+
+`upgrade` moves every trailing pin but a held one. It moves the mise pins first, so the modules then
+move under the Go just pinned. In each module it then removes the `toolchain` line, moves the `go`
+directive and the direct and tool requirements, and tidies. Last, it moves the action pins, image
+tags, and Dockerfile pins.
+
+The script lists an image's tags with crane, which no CI job installs.
 
 Each line of `mise.toml`'s `HOLDS` is `<item> <pin>: <reason>`, the item named as `report` names
 it. `report` shows a held pin with its reason and doesn't count it as trailing, and `upgrade`
@@ -200,7 +209,10 @@ The fixtures a package's two test packages share sit in a module-internal packag
 `internal/pipelinetest` for the root package's, `postgres/internal/postgrestest` for
 `postgres`'s. A test that reads another package's fixtures names them through a helper that
 resolves from the module's root and fails on a missing file, as `cmd/docinfer`'s `app` tests read
-`report`'s through `apptest.Testdata`, never through a relative path.
+`report`'s through `apptest.Testdata`, never through a relative path. `cmd/docinfer`'s integration
+suite reads the base module's `integration/testdata`, which its own module's zip lacks, through
+`integration.Media`, which skips the test when that directory is absent and fails it when only the
+file is missing.
 
 The root package's tests never sleep. A test holds a request at aitest's `Gate`, and sees a
 waiter of the claim table, or a request waiting for a `Bounds` slot, through the hooks in
