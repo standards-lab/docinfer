@@ -7,7 +7,7 @@
 //
 //	transcribe-eval -rundir DIR [-run ID] [-base-url URL] [flags]
 //
-// The endpoint is -base-url, or AI_AUDIO_BASE_URL, such as http://gb10-2:3000/audio/v1, and each
+// The endpoint is -base-url, or AI_AUDIO_BASE_URL, such as https://agentgateway.lab.internal/audio/v1, and each
 // request carries AI_AUDIO_TOKEN as its bearer token when it is set. The draw keeps its first -n
 // inputs, skipping any whose windows would take it past -max-windows; -survey prints the draw and
 // sends nothing. A run appends one JSON line to -out: its counts and wall time, and per window its

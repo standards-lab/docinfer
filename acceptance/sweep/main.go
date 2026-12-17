@@ -6,7 +6,7 @@
 //
 //	sweep -rundir DIR [-run ID] [-base-url URL] [flags]
 //
-// The endpoint is -base-url, or AI_VISION_BASE_URL, such as http://gb10-2:3000/vision/v1, and
+// The endpoint is -base-url, or AI_VISION_BASE_URL, such as https://agentgateway.lab.internal/vision/v1, and
 // each request carries AI_VISION_TOKEN as its bearer token when it is set. The draw is the run's
 // distinct image outputs sorted by SHA-256 and shuffled by a PCG seeded with -seed, its first -n
 // kept, then, with -only, those whose SHA-256 the file lists. The result, its counts, throughput,

@@ -13,7 +13,7 @@
 #   --out DIR        the measurement directory: results.jsonl, eval.log, texts/, and bin/
 #   --docproc DIR    the docproc run directory the audio inputs are drawn from
 #   --run ID         the docproc run's id; the latest run that ended when not given
-#   --gateway URL    the gateway's root, audio at <URL>/audio/v1; default http://gb10-2:3000
+#   --gateway URL    the gateway's root, audio at <URL>/audio/v1; default https://agentgateway.lab.internal
 #   --base-url URL   the audio endpoint's API root, in place of the gateway's alias
 #   ARG...           passed to both runs, such as -n 20 -seed 2 -max-windows 400
 #
@@ -33,7 +33,7 @@ eval | t0) measurement=$1; shift ;;
 *) usage >&2; die "unknown measurement: ${1:-none}" ;;
 esac
 
-out='' docproc='' run='' gateway=http://gb10-2:3000 base=''
+out='' docproc='' run='' gateway=https://agentgateway.lab.internal base=''
 rest=()
 while [ $# -gt 0 ]; do
 	case $1 in

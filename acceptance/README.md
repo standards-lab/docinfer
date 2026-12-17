@@ -3,7 +3,7 @@
 The recipes behind [`docs/acceptance.md`](../docs/acceptance.md): the acceptance run, the run
 checker, and the vision and transcription measurements that set docinfer's request shapes. Each
 takes its working directory, its input, and its endpoint as arguments, writes only under the
-directory it is given, and sends to the model gateway, `http://gb10-2:3000/<alias>/v1`, unless told
+directory it is given, and sends to the model gateway, `https://agentgateway.lab.internal/<alias>/v1`, unless told
 otherwise. Results stay out of git.
 
 | Recipe | What it does |
