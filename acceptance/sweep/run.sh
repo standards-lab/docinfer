@@ -19,7 +19,7 @@
 #   --out DIR        the measurement directory: results, logs, texts-<label>/, and bin/
 #   --docproc DIR    the docproc run directory the images are drawn from
 #   --run ID         the docproc run's id; the latest run that ended when not given
-#   --gateway URL    the gateway's root, vision at <URL>/vision/v1; default http://gb10-2:3000
+#   --gateway URL    the gateway's root, vision at <URL>/vision/v1; default https://agentgateway.lab.internal
 #   --base-url URL   the vision endpoint's API root, in place of the gateway's alias
 #   --concurrency N  requests in flight for native, reprobe, and confirm; default 4
 #   --only FILE      a file of image SHA-256s, one a line
@@ -41,7 +41,7 @@ sweep | native | reprobe | confirm) measurement=$1; shift ;;
 *) usage >&2; die "unknown measurement: ${1:-none}" ;;
 esac
 
-out='' docproc='' run='' gateway=http://gb10-2:3000 base='' concurrency=4 only=''
+out='' docproc='' run='' gateway=https://agentgateway.lab.internal base='' concurrency=4 only=''
 rest=()
 while [ $# -gt 0 ]; do
 	case $1 in

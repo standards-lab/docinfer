@@ -12,7 +12,7 @@
 #   --docproc DIR    the docproc run directory docinfer reads
 #   --run ID         the docproc run's id; the latest run that ended when not given
 #   --gateway URL    the gateway's root, each capability at <URL>/<alias>/v1; default
-#                    http://gb10-2:3000
+#                    https://agentgateway.lab.internal
 #   --vision N       vision requests in flight; default 4
 #   --audio N        transcription requests in flight; default 32
 #   --embedding N    embedding requests in flight; default 4
@@ -32,7 +32,7 @@ usage() {
 	sed -n '/^# Usage:/,/^# The key/{/^# The key/d;s/^# \{0,1\}//;p}' "$0"
 }
 
-work='' docproc='' run='' gateway=http://gb10-2:3000 vision=4 audio=32 embedding=4 bin=''
+work='' docproc='' run='' gateway=https://agentgateway.lab.internal vision=4 audio=32 embedding=4 bin=''
 while [ $# -gt 0 ]; do
 	case $1 in
 	-h | --help) usage; exit 0 ;;

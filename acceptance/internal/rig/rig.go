@@ -18,7 +18,7 @@ import (
 )
 
 // Endpoint is the row a measurement sends to: its API root, such as
-// http://gb10-2:3000/vision/v1, the bearer token each request carries, empty sending none, and
+// https://agentgateway.lab.internal/vision/v1, the bearer token each request carries, empty sending none, and
 // the transport's ResponseHeaderTimeout.
 type Endpoint struct {
 	BaseURL       string
